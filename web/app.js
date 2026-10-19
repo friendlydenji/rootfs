@@ -204,7 +204,7 @@ function notify(message) {
 
 function saveSession(code, token) {
   app.session = { code, token };
-  localStorage.setItem("mike-root-session", JSON.stringify(app.session));
+  localStorage.setItem("rootfs-session", JSON.stringify(app.session));
 }
 
 function enterGame(state) {
@@ -238,7 +238,7 @@ async function loadCardArt() {
 
 function leaveGame() {
   window.clearInterval(app.pollTimer);
-  localStorage.removeItem("mike-root-session");
+  localStorage.removeItem("rootfs-session");
   app.session = null;
   app.state = null;
   app.selected = null;
@@ -1274,12 +1274,12 @@ elements["response-dialog"].addEventListener("cancel", event => event.preventDef
 
 (async function restoreSession() {
   try {
-    const saved = JSON.parse(localStorage.getItem("mike-root-session"));
+    const saved = JSON.parse(localStorage.getItem("rootfs-session"));
     if (!saved?.code || !saved?.token) return;
     app.session = saved;
     const result = await api("/api/state", "GET", saved);
     enterGame(result.state);
   } catch (_) {
-    localStorage.removeItem("mike-root-session");
+    localStorage.removeItem("rootfs-session");
   }
 })();

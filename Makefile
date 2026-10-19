@@ -13,7 +13,7 @@ HEADERS = $(shell find basic server -name '*.hpp')
 
 .PHONY: all test qa run clean
 
-all: test build/mike-root_server
+all: test build/rootfs_server
 
 build/root_tests: $(CORE) $(HEADERS) tests/game_test.cpp
 	mkdir -p build
@@ -23,7 +23,7 @@ build/server_tests: $(GAME_CORE) $(HEADERS) server/room_service.cpp tests/server
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(GAME_CORE) server/room_service.cpp tests/server_test.cpp -o $@
 
-build/mike-root_server: $(GAME_CORE) $(HEADERS) $(SERVER)
+build/rootfs_server: $(GAME_CORE) $(HEADERS) $(SERVER)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(GAME_CORE) $(SERVER) -o $@
 
@@ -37,11 +37,11 @@ test: build/root_tests build/server_tests build/rule_tests
 	./build/rule_tests
 	node tests/web_test.js
 
-qa: test build/mike-root_server
+qa: test build/rootfs_server
 	node tests/qa_test.js
 
-run: build/mike-root_server
-	./build/mike-root_server $(PORT) $(WEB_ROOT)
+run: build/rootfs_server
+	./build/rootfs_server $(PORT) $(WEB_ROOT)
 
 clean:
 	rm -rf build

@@ -43,7 +43,7 @@ async function runLanTest(base) {
 
 (async () => {
   const port = await freePort();
-  const server = spawn('./build/mike-root_server', [String(port), 'web'], {
+  const server = spawn('./build/rootfs_server', [String(port), 'web'], {
     stdio: ['ignore', 'pipe', 'pipe']
   });
   const base = `http://127.0.0.1:${port}`;

@@ -1,4 +1,4 @@
-# mike-root - Root game logic
+# rootfs - Root game logic
 
 A dependency-free C++17 rules engine and web multiplayer prototype for the
 board game Root.
@@ -44,7 +44,7 @@ Implemented core rules:
 ## Run locally
 
 ```sh
-cd /home/tadienminhtri/pet-projects/mike-root
+cd /home/tadienminhtri/pet-projects/rootfs
 make test
 make run
 ```
