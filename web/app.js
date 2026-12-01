@@ -169,7 +169,7 @@ const elements = Object.fromEntries([
   "deck-count", "deck-button", "deck-note", "card-dialog", "card-dialog-close",
   "card-dialog-image", "card-dialog-title", "table-view", "faction-board-view",
   "faction-board-canvas", "faction-board-image", "faction-board-pieces",
-  "flip-board-button", "map-action", "map-action-close", "map-action-suit",
+  "flip-board-button", "view-3d-button", "board3d", "map-action", "map-action-close", "map-action-suit",
   "map-action-title", "map-action-summary", "map-action-buttons",
   "battle-button", "move-controls", "move-hint", "warrior-picker", "warrior-count", "warrior-minus",
   "warrior-plus", "warrior-all", "warrior-selected", "cancel-move", "special-primary-button",
@@ -551,6 +551,7 @@ function renderResponse() {
 
 function renderWaitingBoard() {
   elements.board.innerHTML = '<image class="board-map waiting-map" href="/assets/map_autumn.webp" width="950" height="870"></image>';
+  if (app.view3d) Board3D.update({ clearings: [], forests: [] });
 }
 
 function boardPiece(source, left, top, label) {
@@ -833,6 +834,7 @@ function renderFactionStatus() {
 function renderBoard() {
   const state = app.state;
   const origin = app.moveOrigin === null ? null : state.clearings[app.moveOrigin];
+  const view = { clearings: [], forests: [] };
   const nodes = state.clearings.map(clearing => {
     const [x, y] = positions[clearing.id];
     const selected = app.selected === clearing.id ? " selected" : "";
@@ -863,6 +865,8 @@ function renderBoard() {
       ];
     }).join("");
     const actions = origin ? [] : clearingActions(clearing);
+    view.clearings.push({ id: clearing.id, suit: clearing.suit, pieces: clearing.pieces, catBuildings: clearing.catBuildings,
+      wood: clearing.wood, keep: clearing.keep, selected: !!selected, origin: !!from, legal: !!legal, available: !!available });
     return `<g class="clearing ${clearing.suit}${selected}${from}${legal}${availability}" data-id="${clearing.id}" aria-disabled="${!available}" transform="translate(${x} ${y})">
       <title>${escapeHtml(clearing.name)} - ${escapeHtml(ruler)}${actions.length ? ` - ${actions.join(", ")}` : ""}</title>
       <circle class="hit-area" r="50"></circle>
@@ -875,11 +879,13 @@ function renderBoard() {
     const y = points.reduce((sum, point) => sum + point[1], 0) / points.length;
     const rule = (app.state.ruleActions || []).find(action => action.clearing === forest.id
       && ((action.type === "pawn" && app.rulesFilter?.type === "pawn") || (action.type === "slip" && app.activeAction === "slip")));
+    view.forests.push({ id: forest.id, x, y, ruleIndex: rule ? rule.index : null, pawn: app.state.vagabondLocation === forest.id });
     const pawn = app.state.vagabondLocation === forest.id ? renderPiece("/assets/pawn.png", 1, -20, -20, "Vagabond") : "";
     return `<g class="forest${rule ? " available" : ""}" transform="translate(${x} ${y})" ${rule ? `data-rule-index="${rule.index}"` : ""}>
       <title>Forest ${forest.id - 11}</title><circle r="30"></circle><text y="42">F${forest.id - 11}</text>${pawn}</g>`;
   }).join("");
   elements.board.innerHTML = `<image class="board-map" href="/assets/map_autumn.webp" width="950" height="870"></image><g>${forestNodes}${nodes.join("")}</g>`;
+  if (app.view3d) Board3D.update(view);
 }
 
 function renderPiece(source, count, x, y, label, warrior = false) {
@@ -1262,6 +1268,34 @@ elements["flip-board-button"].addEventListener("click", () => {
   app.boardSide = app.boardSide === "front" ? "back" : "front";
   renderFactionBoard();
 });
+function ensureBoard3d() {
+  if (app.board3dReady) return true;
+  try {
+    Board3D.init(elements.board3d, {
+      positions, mapUrl: "/assets/map_autumn.webp",
+      onClearing: id => selectClearing(id),
+      onForest: index => { if (!app.busy) sendAction("rule_action", { index }); }
+    });
+    app.board3dReady = true;
+  } catch (_) {
+    notify("3D view is not supported on this device");
+  }
+  return !!app.board3dReady;
+}
+function setBoardView3d(on) {
+  on = on && ensureBoard3d();
+  app.view3d = on;
+  elements.board.classList.toggle("hidden", on);
+  elements.board3d.classList.toggle("hidden", !on);
+  elements["view-3d-button"].setAttribute("aria-pressed", String(on));
+  elements["view-3d-button"].textContent = on ? "2D" : "3D";
+  if (app.board3dReady) Board3D.setActive(on);
+  if (on && app.state) { if (app.state.status === "waiting") renderWaitingBoard(); else renderBoard(); }
+}
+elements["view-3d-button"].addEventListener("click", () => {
+  setBoardView3d(!app.view3d);
+  try { localStorage.setItem("rootfs-view-3d", app.view3d ? "1" : "0"); } catch (_) {}
+});
 elements["rules-dialog-close"].addEventListener("click", () => elements["rules-dialog"].close());
 elements["rule-choice"].addEventListener("change", renderRulePreview);
 elements["rule-confirm"].addEventListener("click", () => {
@@ -1271,6 +1305,8 @@ elements["rule-confirm"].addEventListener("click", () => {
   sendAction("rule_action", { index });
 });
 elements["response-dialog"].addEventListener("cancel", event => event.preventDefault());
+
+if (localStorage.getItem("rootfs-view-3d") === "1") setBoardView3d(true);
 
 (async function restoreSession() {
   try {

@@ -4,7 +4,7 @@
 
 - `basic/` is the authoritative C++17 game engine and rules layer.
 - `server/` owns room state, validation, serialization, and the HTTP API.
-- `web/` is a dependency-free browser client. It must render legal actions from the server rather than duplicate rule decisions.
+- `web/` is a browser client with no build step and no npm dependencies. It must render legal actions from the server rather than duplicate rule decisions. The one vendored library is `web/three.min.js` (three.js r128, MIT) for the optional 3D board in `web/board3d.js`; the flat SVG board remains the default and the fallback, and `board3d.js` only draws what `renderBoard()` hands it.
 - `tests/` contains engine, room/API, browser interaction, and full LAN regression tests.
 
 ## Required Workflow

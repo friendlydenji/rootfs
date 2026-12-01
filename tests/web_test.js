@@ -16,6 +16,7 @@ for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
         if (enabled) classes.add(name); else classes.delete(name);
       }
     },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
     dataset: {}, listeners: {}, textContent: '', innerHTML: '', value: '1', open: false, scrollOptions: null,
     rect: { top: 100, bottom: 142 },
     addEventListener(name, handler) { this.listeners[name] = handler; },
@@ -275,5 +276,39 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
   assert.equal(run('app.activeAction'), null, 'Finishing setup clears the setup action mode');
   assert.equal(run('app.selected'), null);
   assert.equal(nodes.get('phase-button').classList.contains('hidden'), false);
+  // Optional 3D board: same server state and flags, clicks routed back to the normal handlers, safe fallback.
+  const board3d = { inits: 0, updates: [], active: [], options: null, fail: false };
+  context.Board3D = {
+    init(_canvas, options) { if (board3d.fail) throw new Error('no WebGL'); board3d.inits++; board3d.options = options; },
+    update(model) { board3d.updates.push(model); },
+    setActive(on) { board3d.active.push(on); }
+  };
+  const view3dButton = nodes.get('view-3d-button');
+  view3dButton.listeners.click();
+  assert.equal(run('app.view3d'), true, 'The 3D button must switch to the 3D board');
+  assert.equal(board3d.inits, 1);
+  assert.equal(nodes.get('board').classList.contains('hidden'), true, 'The flat board is hidden in 3D');
+  assert.equal(nodes.get('board3d').classList.contains('hidden'), false);
+  assert.equal(view3dButton.attrs['aria-pressed'], 'true');
+  const model3d = board3d.updates.at(-1);
+  assert.equal(model3d.clearings.length, run('app.state.clearings.length'), '3D receives every clearing from server state');
+  assert.deepEqual(Object.keys(model3d.clearings[0]).filter(key => ['selected', 'origin', 'legal', 'available'].includes(key)).sort(),
+    ['available', 'legal', 'origin', 'selected'], '3D receives the same highlight flags as the SVG');
+  const requestsBeforeForest = requests.length;
+  run('app.busy = false');
+  board3d.options.onForest(3);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(requests.length, requestsBeforeForest + 1);
+  assert.equal(requests.at(-1).action, 'rule_action', 'Clicking a forest in 3D must send the same rule action as the SVG');
+  assert.equal(requests.at(-1).index, '3');
+  view3dButton.listeners.click();
+  assert.equal(run('app.view3d'), false);
+  assert.equal(nodes.get('board').classList.contains('hidden'), false, 'Returning to 2D shows the flat board');
+  assert.equal(board3d.active.at(-1), false);
+  run('app.board3dReady = false');
+  board3d.fail = true;
+  view3dButton.listeners.click();
+  assert.equal(run('app.view3d'), false, 'A failed WebGL start must keep the flat board');
+  assert.equal(nodes.get('board').classList.contains('hidden'), false);
   console.log('All web interaction regression tests passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

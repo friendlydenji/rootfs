@@ -36,6 +36,7 @@ test: build/root_tests build/server_tests build/rule_tests
 	./build/server_tests
 	./build/rule_tests
 	node tests/web_test.js
+	node tests/board3d_test.js
 
 qa: test build/rootfs_server
 	node tests/qa_test.js

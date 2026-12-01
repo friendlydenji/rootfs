@@ -1,0 +1,589 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 3d95fb8..3ea023c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,7 @@
+ 
+ - `basic/` is the authoritative C++17 game engine and rules layer.
+ - `server/` owns room state, validation, serialization, and the HTTP API.
+-- `web/` is a dependency-free browser client. It must render legal actions from the server rather than duplicate rule decisions.
++- `web/` is a browser client with no build step and no npm dependencies. It must render legal actions from the server rather than duplicate rule decisions. The one vendored library is `web/three.min.js` (three.js r128, MIT) for the optional 3D board in `web/board3d.js`; the flat SVG board remains the default and the fallback, and `board3d.js` only draws what `renderBoard()` hands it.
+ - `tests/` contains engine, room/API, browser interaction, and full LAN regression tests.
+ 
+ ## Required Workflow
+diff --git a/Makefile b/Makefile
+index 236d207..8c8110e 100644
+--- a/Makefile
++++ b/Makefile
+@@ -36,6 +36,7 @@ test: build/root_tests build/server_tests build/rule_tests
+ 	./build/server_tests
+ 	./build/rule_tests
+ 	node tests/web_test.js
++	node tests/board3d_test.js
+ 
+ qa: test build/rootfs_server
+ 	node tests/qa_test.js
+diff --git a/tests/board3d_test.js b/tests/board3d_test.js
+new file mode 100644
+index 0000000..1bdc47f
+--- /dev/null
++++ b/tests/board3d_test.js
+@@ -0,0 +1,66 @@
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const vm = require('node:vm');
++
++// Universal stand-in for three.js: any constructor/method/property works, so the module's own logic runs without WebGL.
++function stub() {
++  const fn = function () {};
++  const proxy = new Proxy(fn, {
++    construct: () => stub(), apply: () => stub(),
++    get: (target, key) => (key === Symbol.toPrimitive ? () => 0 : key in target && key !== 'name' ? target[key] : stub()),
++    set: (target, key, value) => { target[key] = value; return true; }
++  });
++  return proxy;
++}
++const listeners = {};
++const canvas = {
++  clientWidth: 950, clientHeight: 870, style: {},
++  addEventListener: (name, handler) => { listeners[name] = handler; }, setPointerCapture() {},
++  getBoundingClientRect: () => ({ left: 0, top: 0, width: 950, height: 870 })
++};
++const context = vm.createContext({
++  THREE: new Proxy({}, { get: () => stub() }), document: { createElement: () => ({ getContext: () => stub(), width: 0, height: 0 }) },
++  requestAnimationFrame() {}, devicePixelRatio: 1
++});
++vm.runInContext(fs.readFileSync('web/board3d.js', 'utf8'), context);
++const { Board3D } = context;
++
++// Layout: counts become capped piece groups at the same slots as the flat board.
++const cats = { warriors: 7, buildings: 0, tokens: 0 };
++const plan = Board3D.plan({
++  pieces: { 'Marquise de Cat': cats, 'Eyrie Dynasties': { warriors: 2, buildings: 1, tokens: 0 } },
++  catBuildings: { sawmill: 2, workshop: 0, recruiter: 1 }, wood: 6, keep: 1
++});
++const find = (faction, kind, variant) => plan.find(item => item.faction === faction && item.kind === kind && item.variant === variant);
++assert.equal(find('Marquise de Cat', 'warrior').count, 7);
++assert.equal(find('Marquise de Cat', 'warrior').shown, 5, 'Large stacks show at most five meeples and a count label');
++assert.equal(find('Marquise de Cat', 'building', 'sawmill').shown, 2);
++assert.equal(find('Marquise de Cat', 'building', 'workshop'), undefined, 'Empty building types are not drawn');
++assert.equal(find('Marquise de Cat', 'wood').shown, 4);
++assert.equal(find('Marquise de Cat', 'keep').count, 1);
++assert.equal(find('Eyrie Dynasties', 'building').count, 1);
++assert.equal(find('Woodland Alliance', 'warrior'), undefined, 'Factions with no pieces draw nothing');
++assert.equal(Board3D.plan({ pieces: {} }).length, 0);
++
++// Highlights mirror the SVG states and their priority.
++assert.equal(Board3D.styleFor({ selected: true, legal: true })[0], 0xf1d467, 'Selected wins over legal');
++assert.equal(Board3D.styleFor({ legal: true })[0], 0x7eca7f);
++assert.equal(Board3D.styleFor({ origin: true })[0], 0xc95336);
++assert.equal(Board3D.styleFor({ available: true })[1], 0, 'Available clearings are outlined, not filled');
++assert.equal(Board3D.styleFor({})[1], 0.3, 'Unavailable clearings are dimmed');
++
++// Smoke run: init, update with a full model, activate, and a click that is a drag (must not select).
++const positions = Array.from({ length: 12 }, (_, i) => [80 + i * 60, 100 + i * 50]);
++const clicks = [];
++assert.equal(Board3D.init(canvas, { positions, mapUrl: '/assets/map_autumn.webp', onClearing: id => clicks.push(['clearing', id]), onForest: index => clicks.push(['forest', index]) }), true);
++Board3D.update({
++  clearings: positions.map((_, id) => ({ id, suit: 'Fox', pieces: { 'Marquise de Cat': { warriors: id, buildings: 0, tokens: 0 } }, catBuildings: { sawmill: 1 }, wood: 1, keep: 0, selected: id === 1, legal: id === 2, available: true })),
++  forests: [{ id: 12, x: 400, y: 400, ruleIndex: 5, pawn: true }, { id: 13, x: 500, y: 500, ruleIndex: null, pawn: false }]
++});
++Board3D.setActive(true);
++Board3D.setActive(false);
++assert.equal(typeof listeners.pointerdown, 'function');
++listeners.pointerdown({ pointerId: 1, clientX: 100, clientY: 100 });
++listeners.pointerup({ type: 'pointerup', pointerId: 1, clientX: 300, clientY: 300 });
++assert.deepEqual(clicks, [], 'Dragging to rotate must not click a clearing');
++console.log('All 3D board tests passed.');
+diff --git a/tests/web_test.js b/tests/web_test.js
+index a839b53..ec2bccd 100644
+--- a/tests/web_test.js
++++ b/tests/web_test.js
+@@ -16,6 +16,7 @@ for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
+         if (enabled) classes.add(name); else classes.delete(name);
+       }
+     },
++    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
+     dataset: {}, listeners: {}, textContent: '', innerHTML: '', value: '1', open: false, scrollOptions: null,
+     rect: { top: 100, bottom: 142 },
+     addEventListener(name, handler) { this.listeners[name] = handler; },
+@@ -275,5 +276,39 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
+   assert.equal(run('app.activeAction'), null, 'Finishing setup clears the setup action mode');
+   assert.equal(run('app.selected'), null);
+   assert.equal(nodes.get('phase-button').classList.contains('hidden'), false);
++  // Optional 3D board: same server state and flags, clicks routed back to the normal handlers, safe fallback.
++  const board3d = { inits: 0, updates: [], active: [], options: null, fail: false };
++  context.Board3D = {
++    init(_canvas, options) { if (board3d.fail) throw new Error('no WebGL'); board3d.inits++; board3d.options = options; },
++    update(model) { board3d.updates.push(model); },
++    setActive(on) { board3d.active.push(on); }
++  };
++  const view3dButton = nodes.get('view-3d-button');
++  view3dButton.listeners.click();
++  assert.equal(run('app.view3d'), true, 'The 3D button must switch to the 3D board');
++  assert.equal(board3d.inits, 1);
++  assert.equal(nodes.get('board').classList.contains('hidden'), true, 'The flat board is hidden in 3D');
++  assert.equal(nodes.get('board3d').classList.contains('hidden'), false);
++  assert.equal(view3dButton.attrs['aria-pressed'], 'true');
++  const model3d = board3d.updates.at(-1);
++  assert.equal(model3d.clearings.length, run('app.state.clearings.length'), '3D receives every clearing from server state');
++  assert.deepEqual(Object.keys(model3d.clearings[0]).filter(key => ['selected', 'origin', 'legal', 'available'].includes(key)).sort(),
++    ['available', 'legal', 'origin', 'selected'], '3D receives the same highlight flags as the SVG');
++  const requestsBeforeForest = requests.length;
++  run('app.busy = false');
++  board3d.options.onForest(3);
++  await new Promise(resolve => setTimeout(resolve, 10));
++  assert.equal(requests.length, requestsBeforeForest + 1);
++  assert.equal(requests.at(-1).action, 'rule_action', 'Clicking a forest in 3D must send the same rule action as the SVG');
++  assert.equal(requests.at(-1).index, '3');
++  view3dButton.listeners.click();
++  assert.equal(run('app.view3d'), false);
++  assert.equal(nodes.get('board').classList.contains('hidden'), false, 'Returning to 2D shows the flat board');
++  assert.equal(board3d.active.at(-1), false);
++  run('app.board3dReady = false');
++  board3d.fail = true;
++  view3dButton.listeners.click();
++  assert.equal(run('app.view3d'), false, 'A failed WebGL start must keep the flat board');
++  assert.equal(nodes.get('board').classList.contains('hidden'), false);
+   console.log('All web interaction regression tests passed.');
+ })().catch(error => { console.error(error); process.exitCode = 1; });
+diff --git a/web/app.js b/web/app.js
+index 5504d68..d7a32c3 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -169,7 +169,7 @@ const elements = Object.fromEntries([
+   "deck-count", "deck-button", "deck-note", "card-dialog", "card-dialog-close",
+   "card-dialog-image", "card-dialog-title", "table-view", "faction-board-view",
+   "faction-board-canvas", "faction-board-image", "faction-board-pieces",
+-  "flip-board-button", "map-action", "map-action-close", "map-action-suit",
++  "flip-board-button", "view-3d-button", "board3d", "map-action", "map-action-close", "map-action-suit",
+   "map-action-title", "map-action-summary", "map-action-buttons",
+   "battle-button", "move-controls", "move-hint", "warrior-picker", "warrior-count", "warrior-minus",
+   "warrior-plus", "warrior-all", "warrior-selected", "cancel-move", "special-primary-button",
+@@ -551,6 +551,7 @@ function renderResponse() {
+ 
+ function renderWaitingBoard() {
+   elements.board.innerHTML = '<image class="board-map waiting-map" href="/assets/map_autumn.webp" width="950" height="870"></image>';
++  if (app.view3d) Board3D.update({ clearings: [], forests: [] });
+ }
+ 
+ function boardPiece(source, left, top, label) {
+@@ -833,6 +834,7 @@ function renderFactionStatus() {
+ function renderBoard() {
+   const state = app.state;
+   const origin = app.moveOrigin === null ? null : state.clearings[app.moveOrigin];
++  const view = { clearings: [], forests: [] };
+   const nodes = state.clearings.map(clearing => {
+     const [x, y] = positions[clearing.id];
+     const selected = app.selected === clearing.id ? " selected" : "";
+@@ -863,6 +865,8 @@ function renderBoard() {
+       ];
+     }).join("");
+     const actions = origin ? [] : clearingActions(clearing);
++    view.clearings.push({ id: clearing.id, suit: clearing.suit, pieces: clearing.pieces, catBuildings: clearing.catBuildings,
++      wood: clearing.wood, keep: clearing.keep, selected: !!selected, origin: !!from, legal: !!legal, available: !!available });
+     return `<g class="clearing ${clearing.suit}${selected}${from}${legal}${availability}" data-id="${clearing.id}" aria-disabled="${!available}" transform="translate(${x} ${y})">
+       <title>${escapeHtml(clearing.name)} - ${escapeHtml(ruler)}${actions.length ? ` - ${actions.join(", ")}` : ""}</title>
+       <circle class="hit-area" r="50"></circle>
+@@ -875,11 +879,13 @@ function renderBoard() {
+     const y = points.reduce((sum, point) => sum + point[1], 0) / points.length;
+     const rule = (app.state.ruleActions || []).find(action => action.clearing === forest.id
+       && ((action.type === "pawn" && app.rulesFilter?.type === "pawn") || (action.type === "slip" && app.activeAction === "slip")));
++    view.forests.push({ id: forest.id, x, y, ruleIndex: rule ? rule.index : null, pawn: app.state.vagabondLocation === forest.id });
+     const pawn = app.state.vagabondLocation === forest.id ? renderPiece("/assets/pawn.png", 1, -20, -20, "Vagabond") : "";
+     return `<g class="forest${rule ? " available" : ""}" transform="translate(${x} ${y})" ${rule ? `data-rule-index="${rule.index}"` : ""}>
+       <title>Forest ${forest.id - 11}</title><circle r="30"></circle><text y="42">F${forest.id - 11}</text>${pawn}</g>`;
+   }).join("");
+   elements.board.innerHTML = `<image class="board-map" href="/assets/map_autumn.webp" width="950" height="870"></image><g>${forestNodes}${nodes.join("")}</g>`;
++  if (app.view3d) Board3D.update(view);
+ }
+ 
+ function renderPiece(source, count, x, y, label, warrior = false) {
+@@ -1262,6 +1268,34 @@ elements["flip-board-button"].addEventListener("click", () => {
+   app.boardSide = app.boardSide === "front" ? "back" : "front";
+   renderFactionBoard();
+ });
++function ensureBoard3d() {
++  if (app.board3dReady) return true;
++  try {
++    Board3D.init(elements.board3d, {
++      positions, mapUrl: "/assets/map_autumn.webp",
++      onClearing: id => selectClearing(id),
++      onForest: index => { if (!app.busy) sendAction("rule_action", { index }); }
++    });
++    app.board3dReady = true;
++  } catch (_) {
++    notify("3D view is not supported on this device");
++  }
++  return !!app.board3dReady;
++}
++function setBoardView3d(on) {
++  on = on && ensureBoard3d();
++  app.view3d = on;
++  elements.board.classList.toggle("hidden", on);
++  elements.board3d.classList.toggle("hidden", !on);
++  elements["view-3d-button"].setAttribute("aria-pressed", String(on));
++  elements["view-3d-button"].textContent = on ? "2D" : "3D";
++  if (app.board3dReady) Board3D.setActive(on);
++  if (on && app.state) { if (app.state.status === "waiting") renderWaitingBoard(); else renderBoard(); }
++}
++elements["view-3d-button"].addEventListener("click", () => {
++  setBoardView3d(!app.view3d);
++  try { localStorage.setItem("rootfs-view-3d", app.view3d ? "1" : "0"); } catch (_) {}
++});
+ elements["rules-dialog-close"].addEventListener("click", () => elements["rules-dialog"].close());
+ elements["rule-choice"].addEventListener("change", renderRulePreview);
+ elements["rule-confirm"].addEventListener("click", () => {
+@@ -1272,6 +1306,8 @@ elements["rule-confirm"].addEventListener("click", () => {
+ });
+ elements["response-dialog"].addEventListener("cancel", event => event.preventDefault());
+ 
++if (localStorage.getItem("rootfs-view-3d") === "1") setBoardView3d(true);
++
+ (async function restoreSession() {
+   try {
+     const saved = JSON.parse(localStorage.getItem("rootfs-session"));
+diff --git a/web/board3d.js b/web/board3d.js
+new file mode 100644
+index 0000000..afb5158
+--- /dev/null
++++ b/web/board3d.js
+@@ -0,0 +1,301 @@
++// Optional 3D view of the Autumn board (three.js). It only draws what app.js hands it and reports clicks back;
++// legal actions, highlights and piece counts all come from the server state through renderBoard().
++(function (global) {
++  "use strict";
++  const W = 9.5, H = 8.7;                 // 950 x 870 map pixels, 100 px per world unit
++  const MAX_WARRIORS = 5, MAX_BUILDINGS = 3, MAX_WOOD = 4;
++  const COLORS = { "Marquise de Cat": 0xe8691c, "Eyrie Dynasties": 0x2f6fd6, "Woodland Alliance": 0x3aa655, Vagabond: 0x8a8a8a };
++  // Same corner offsets as pieceStyles in app.js (+0.2 to reach the middle of a 40 px piece).
++  const SLOT = { "Marquise de Cat": [-0.29, -0.22], "Eyrie Dynasties": [0.25, -0.22], "Woodland Alliance": [-0.29, 0.28], Vagabond: [0.25, 0.28] };
++  const ROOF = { sawmill: 0x6b4a24, workshop: 0x5a5a66, recruiter: 0x8a2f2f };
++
++  // Pure layout: which pieces to show on a clearing and where (relative to its centre). Tested without WebGL.
++  function plan(clearing) {
++    const items = [];
++    for (const faction of Object.keys(SLOT)) {
++      const counts = clearing.pieces && clearing.pieces[faction];
++      if (!counts) continue;
++      const [x, z] = SLOT[faction];
++      if (counts.warriors > 0) items.push({ faction, kind: "warrior", count: counts.warriors, shown: Math.min(counts.warriors, MAX_WARRIORS), x, z });
++      if (faction === "Marquise de Cat") {
++        let index = 0;
++        for (const [type, count] of Object.entries(clearing.catBuildings || {})) {
++          if (count > 0) items.push({ faction, kind: "building", variant: type, count, shown: Math.min(count, MAX_BUILDINGS), x: x + index * 0.27, z: z + 0.39 });
++          index++;
++        }
++        if (clearing.wood > 0) items.push({ faction, kind: "wood", count: clearing.wood, shown: Math.min(clearing.wood, MAX_WOOD), x, z: z + 0.68 });
++        if (clearing.keep > 0) items.push({ faction, kind: "keep", count: clearing.keep, shown: 1, x: x + 0.28, z: z + 0.68 });
++      } else {
++        if (counts.buildings > 0) items.push({ faction, kind: "building", count: counts.buildings, shown: Math.min(counts.buildings, MAX_BUILDINGS), x, z: z + 0.39 });
++        if (counts.tokens > 0) items.push({ faction, kind: "token", count: counts.tokens, shown: Math.min(counts.tokens, MAX_BUILDINGS), x: x + 0.28, z: z + 0.39 });
++      }
++    }
++    return items;
++  }
++
++  // Highlight style from the same flags the flat SVG uses: [fill colour, fill opacity, ring colour, ring opacity].
++  function styleFor(flags) {
++    if (flags.selected) return [0xf1d467, 0.3, 0xf1d467, 1];
++    if (flags.origin) return [0xc95336, 0.3, 0xffb09c, 1];
++    if (flags.legal) return [0x7eca7f, 0.3, 0x9be19d, 1];
++    if (flags.available) return [0xffffff, 0, 0xffffff, 0.6];
++    return [0x0e1915, 0.3, 0xffffff, 0.15];
++  }
++
++  let T = null, renderer, scene, camera, canvas, handlers, positions;
++  let piecesGroup, hitTargets = [], rings = [], fills = [], forestGroup;
++  let model = { clearings: [], forests: [] };
++  let active = false, running = false, userZoomed = false;
++  let th = 0, ph = 0.75, rad = 12;
++  const materials = new Map(), labels = new Map();
++  const geo = {};
++
++  function mat(color) {
++    if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, roughness: 0.7 }));
++    return materials.get(color);
++  }
++
++  function label(text) {
++    if (!labels.has(text)) {
++      const c = global.document.createElement("canvas");
++      c.width = 128; c.height = 64;
++      const g = c.getContext("2d");
++      g.font = "bold 40px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
++      g.lineWidth = 7; g.strokeStyle = "rgba(0,0,0,.75)"; g.strokeText(text, 64, 32);
++      g.fillStyle = "#fff"; g.fillText(text, 64, 32);
++      labels.set(text, new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false }));
++    }
++    return labels.get(text);
++  }
++
++  function addLabel(text, x, y, z, scale = 1) {
++    const sprite = new T.Sprite(label(text));
++    sprite.scale.set(0.42 * scale, 0.21 * scale, 1);
++    sprite.position.set(x, y, z);
++    sprite.renderOrder = 10;
++    piecesGroup.add(sprite);
++  }
++
++  function shadowed(mesh) { mesh.castShadow = true; return mesh; }
++
++  function meeple(color, x, z, scale) {
++    const g = new T.Group();
++    const body = shadowed(new T.Mesh(geo.body, mat(color))), head = shadowed(new T.Mesh(geo.head, mat(color)));
++    body.position.y = 0.1; head.position.y = 0.27;
++    g.add(body, head);
++    g.scale.setScalar(scale);
++    g.position.set(x, 0, z);
++    piecesGroup.add(g);
++  }
++
++  function house(color, roof, x, z) {
++    const g = new T.Group();
++    const box = shadowed(new T.Mesh(geo.house, mat(color))), top = shadowed(new T.Mesh(geo.roof, mat(roof)));
++    box.position.y = 0.08; top.position.y = 0.22; top.rotation.y = Math.PI / 4;
++    g.add(box, top);
++    g.position.set(x, 0, z);
++    piecesGroup.add(g);
++  }
++
++  function drawItem(cx, cz, item) {
++    const color = COLORS[item.faction];
++    const x = cx + item.x, z = cz + item.z;
++    const spread = (index, step) => (index - (item.shown - 1) / 2) * step;
++    for (let k = 0; k < item.shown; k++) {
++      if (item.kind === "warrior") meeple(color, x + spread(k, 0.13), z, item.faction === "Vagabond" ? 1.4 : 1);
++      else if (item.kind === "building") house(color, ROOF[item.variant] || 0x3a2a18, x + spread(k, 0.22), z);
++      else if (item.kind === "token") {
++        const disc = shadowed(new T.Mesh(geo.token, mat(color)));
++        disc.position.set(x + spread(k, 0.2), 0.03, z);
++        piecesGroup.add(disc);
++      } else if (item.kind === "wood") {
++        const cube = shadowed(new T.Mesh(geo.wood, mat(0x8a5a2b)));
++        cube.position.set(x + spread(k, 0.12), 0.05, z);
++        piecesGroup.add(cube);
++      } else if (item.kind === "keep") {
++        const tower = shadowed(new T.Mesh(geo.keep, mat(0x2b2118)));
++        tower.position.set(x, 0.17, z);
++        piecesGroup.add(tower);
++      }
++    }
++    if (item.count > 1) addLabel(item.kind === "warrior" ? `×${item.count}` : String(item.count), x, 0.62, z, 1);
++  }
++
++  function rebuild() {
++    piecesGroup.clear();
++    forestGroup.clear();
++    hitTargets = [];
++    fills.forEach((fill, i) => { fill.material.opacity = 0; rings[i].material.opacity = 0; rings[i].userData.pulse = false; });
++    model.clearings.forEach(clearing => {
++      const index = clearing.id;
++      if (!fills[index]) return;
++      const [fillColor, fillOpacity, ringColor, ringOpacity] = styleFor(clearing);
++      fills[index].material.color.setHex(fillColor);
++      fills[index].material.opacity = fillOpacity;
++      rings[index].material.color.setHex(ringColor);
++      rings[index].material.opacity = ringOpacity;
++      rings[index].userData.pulse = !!(clearing.selected || clearing.legal || clearing.origin);
++      hitTargets.push(fills[index]);
++      const [px, pz] = [fills[index].position.x, fills[index].position.z];
++      plan(clearing).forEach(item => drawItem(px, pz, item));
++    });
++    (model.forests || []).forEach(forest => {
++      const x = (forest.x - 475) / 100, z = (forest.y - 435) / 100;
++      const disc = new T.Mesh(geo.forest, new T.MeshBasicMaterial({ color: forest.ruleIndex != null ? 0xc8eac6 : 0xeef6ed, transparent: true, opacity: forest.ruleIndex != null ? 0.6 : 0.3 }));
++      disc.position.set(x, 0.04, z);
++      disc.userData.ruleIndex = forest.ruleIndex;
++      forestGroup.add(disc);
++      if (forest.ruleIndex != null) hitTargets.push(disc);
++      const name = new T.Sprite(label(`F${forest.id - 11}`));
++      name.scale.set(0.42, 0.21, 1); name.position.set(x, 0.3, z); name.renderOrder = 10;
++      forestGroup.add(name);
++      if (forest.pawn) meeple(COLORS.Vagabond, x, z, 1.4);
++    });
++  }
++
++  function setCamera() {
++    camera.position.set(rad * Math.sin(ph) * Math.sin(th), rad * Math.cos(ph), rad * Math.sin(ph) * Math.cos(th));
++    camera.lookAt(0, 0, 0);
++  }
++
++  function fitDistance() {
++    const t = Math.tan(camera.fov * Math.PI / 360);
++    return Math.max((W / 2 + 0.4) / (t * camera.aspect), ((H / 2 + 0.4) / t) * 0.9);
++  }
++
++  function resize() {
++    if (!renderer || !canvas.clientWidth || !canvas.clientHeight) return;
++    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
++    camera.aspect = canvas.clientWidth / canvas.clientHeight;
++    camera.updateProjectionMatrix();
++    if (!userZoomed) rad = fitDistance();
++    setCamera();
++  }
++
++  function pick(clientX, clientY) {
++    const box = canvas.getBoundingClientRect();
++    const ray = new T.Raycaster();
++    ray.setFromCamera(new T.Vector2(((clientX - box.left) / box.width) * 2 - 1, -((clientY - box.top) / box.height) * 2 + 1), camera);
++    const hit = ray.intersectObjects(hitTargets)[0];
++    return hit ? hit.object : null;
++  }
++
++  function bindPointer() {
++    const pointers = new Map();
++    let start = null, pinch = 0;
++    canvas.addEventListener("pointerdown", event => {
++      canvas.setPointerCapture?.(event.pointerId);
++      pointers.set(event.pointerId, [event.clientX, event.clientY]);
++      start = [event.clientX, event.clientY];
++    });
++    canvas.addEventListener("pointermove", event => {
++      if (!pointers.has(event.pointerId)) {
++        const target = pick(event.clientX, event.clientY);
++        canvas.style.cursor = target ? "pointer" : "grab";
++        return;
++      }
++      const last = pointers.get(event.pointerId);
++      if (pointers.size === 2) {
++        pointers.set(event.pointerId, [event.clientX, event.clientY]);
++        const [a, b] = [...pointers.values()], distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
++        if (pinch) { userZoomed = true; rad = Math.min(fitDistance() * 1.4, Math.max(4, rad * pinch / distance)); setCamera(); }
++        pinch = distance;
++        return;
++      }
++      th = Math.min(0.7, Math.max(-0.7, th - (event.clientX - last[0]) * 0.005));
++      ph = Math.min(1.25, Math.max(0.2, ph - (event.clientY - last[1]) * 0.005));
++      pointers.set(event.pointerId, [event.clientX, event.clientY]);
++      setCamera();
++    });
++    const release = event => {
++      pointers.delete(event.pointerId);
++      pinch = 0;
++      if (event.type === "pointerup" && start && Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 6) {
++        const target = pick(event.clientX, event.clientY);
++        if (target && target.userData.clearing != null) handlers.onClearing(target.userData.clearing);
++        else if (target && target.userData.ruleIndex != null) handlers.onForest(target.userData.ruleIndex);
++      }
++      start = null;
++    };
++    canvas.addEventListener("pointerup", release);
++    canvas.addEventListener("pointercancel", release);
++    canvas.addEventListener("wheel", event => {
++      event.preventDefault();
++      userZoomed = true;
++      rad = Math.min(fitDistance() * 1.4, Math.max(4, rad + event.deltaY * 0.01));
++      setCamera();
++    }, { passive: false });
++  }
++
++  function init(canvasElement, options) {
++    T = global.THREE;
++    if (!T) throw new Error("three.js is not loaded");
++    canvas = canvasElement; handlers = options; positions = options.positions;
++    renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
++    renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
++    renderer.outputEncoding = T.sRGBEncoding;
++    renderer.shadowMap.enabled = true;
++    scene = new T.Scene();
++    camera = new T.PerspectiveCamera(40, 1, 0.1, 100);
++    scene.add(new T.AmbientLight(0xffffff, 0.8));
++    const sun = new T.DirectionalLight(0xffffff, 0.6);
++    sun.position.set(-4, 9, 5); sun.castShadow = true;
++    sun.shadow.mapSize.set(2048, 2048);
++    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 25 });
++    scene.add(sun);
++
++    Object.assign(geo, {
++      body: new T.CylinderGeometry(0.07, 0.11, 0.2, 16), head: new T.SphereGeometry(0.08, 16, 12),
++      house: new T.BoxGeometry(0.2, 0.16, 0.2), roof: new T.ConeGeometry(0.17, 0.12, 4),
++      token: new T.CylinderGeometry(0.09, 0.09, 0.06, 16), wood: new T.BoxGeometry(0.1, 0.1, 0.1),
++      keep: new T.BoxGeometry(0.16, 0.34, 0.16), forest: new T.CylinderGeometry(0.3, 0.3, 0.03, 24)
++    });
++
++    const base = new T.Mesh(new T.BoxGeometry(W + 0.5, 0.3, H + 0.5), mat(0x4d3a22));
++    base.position.y = -0.16; scene.add(base);
++    const texture = new T.TextureLoader().load(options.mapUrl);
++    texture.encoding = T.sRGBEncoding; texture.anisotropy = 8;
++    const map = new T.Mesh(new T.PlaneGeometry(W, H), new T.MeshBasicMaterial({ map: texture }));
++    map.rotation.x = -Math.PI / 2; scene.add(map);
++    const shade = new T.Mesh(new T.PlaneGeometry(W, H), new T.ShadowMaterial({ opacity: 0.35 }));
++    shade.rotation.x = -Math.PI / 2; shade.position.y = 0.005; shade.receiveShadow = true; scene.add(shade);
++
++    positions.forEach(([px, py], index) => {
++      const x = (px - 475) / 100, z = (py - 435) / 100;
++      const fill = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 0.03, 32), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
++      fill.position.set(x, 0.03, z); fill.userData.clearing = index; scene.add(fill); fills[index] = fill;
++      const ring = new T.Mesh(new T.RingGeometry(0.44, 0.5, 48), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: T.DoubleSide }));
++      ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.05, z); scene.add(ring); rings[index] = ring;
++    });
++    piecesGroup = new T.Group(); forestGroup = new T.Group();
++    scene.add(piecesGroup, forestGroup);
++
++    bindPointer();
++    if (global.ResizeObserver) new global.ResizeObserver(resize).observe(canvas);
++    else global.addEventListener?.("resize", resize);
++    resize();
++    return true;
++  }
++
++  function loop(time) {
++    if (!active) { running = false; return; }
++    rings.forEach(ring => ring.scale.setScalar(ring.userData.pulse ? 1 + 0.06 * Math.sin(time / 220) : 1));
++    renderer.render(scene, camera);
++    global.requestAnimationFrame(loop);
++  }
++
++  function update(next) {
++    model = next;
++    if (renderer) rebuild();
++  }
++
++  function setActive(on) {
++    active = !!on;
++    if (active && renderer) {
++      resize();
++      if (!running) { running = true; global.requestAnimationFrame(loop); }
++    }
++  }
++
++  global.Board3D = { init, update, setActive, plan, styleFor };
++})(typeof globalThis !== "undefined" ? globalThis : window);
+diff --git a/web/index.html b/web/index.html
+index c96f2b6..5b3ccf5 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -76,7 +76,9 @@
+ 
+         <section id="table-view" class="board-shell" aria-label="Game table">
+           <div id="phase-actions" class="phase-actions" aria-label="Phase actions"></div>
++          <button id="view-3d-button" class="view-3d-button" type="button" aria-pressed="false">3D</button>
+           <svg id="board" viewBox="0 0 950 870" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Autumn game board"></svg>
++          <canvas id="board3d" class="board3d hidden" role="img" aria-label="Autumn game board (3D)"></canvas>
+           <div id="waiting" class="waiting hidden">
+             <p>Waiting for the host to start</p>
+             <strong id="waiting-code"></strong>
+@@ -185,6 +187,8 @@
+     <div id="response-dice" class="response-dice"></div>
+     <div id="response-choices" class="response-choices"></div>
+   </dialog>
++  <script src="/three.min.js" defer></script>
++  <script src="/board3d.js" defer></script>
+   <script src="/app.js" defer></script>
+ </body>
+ </html>
+diff --git a/web/styles.css b/web/styles.css
+index 55d2cd2..a13d114 100644
+--- a/web/styles.css
++++ b/web/styles.css
+@@ -710,3 +710,9 @@ button[type="submit"], .phase-button, #start-game-button {
+ .vagabond-board-item b { font-size: 9px; color: #142d22; }
+ .faction-board-pieces img[alt="Officer"] { width: 3.8%; }
+ @media (max-width: 480px) { .rules-filters { grid-template-columns: 1fr; } .rules-dialog { padding: 18px; } }
++
++/* Optional 3D board (three.js). The flat SVG board stays the default and the fallback. */
++.view-3d-button { align-self: flex-end; margin: 8px 10px 0; min-height: 30px; padding: 4px 12px; border: 1px solid rgba(255,255,255,.4); border-radius: 4px; background: rgba(14,25,21,.55); color: #fff; font-size: 12px; font-weight: 750; }
++.view-3d-button[aria-pressed="true"] { background: #f1d467; color: #231e0f; border-color: #f1d467; }
++.board3d { display: block; width: min(100%, 950px); height: auto; aspect-ratio: 950 / 870; flex: none; touch-action: none; cursor: grab; }
++@media (max-width: 820px) { .board3d { width: 100%; } }

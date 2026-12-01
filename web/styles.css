@@ -710,3 +710,9 @@ button[type="submit"], .phase-button, #start-game-button {
 .vagabond-board-item b { font-size: 9px; color: #142d22; }
 .faction-board-pieces img[alt="Officer"] { width: 3.8%; }
 @media (max-width: 480px) { .rules-filters { grid-template-columns: 1fr; } .rules-dialog { padding: 18px; } }
+
+/* Optional 3D board (three.js). The flat SVG board stays the default and the fallback. */
+.view-3d-button { align-self: flex-end; margin: 8px 10px 0; min-height: 30px; padding: 4px 12px; border: 1px solid rgba(255,255,255,.4); border-radius: 4px; background: rgba(14,25,21,.55); color: #fff; font-size: 12px; font-weight: 750; }
+.view-3d-button[aria-pressed="true"] { background: #f1d467; color: #231e0f; border-color: #f1d467; }
+.board3d { display: block; width: min(100%, 950px); height: auto; aspect-ratio: 950 / 870; flex: none; touch-action: none; cursor: grab; }
+@media (max-width: 820px) { .board3d { width: 100%; } }
