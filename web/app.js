@@ -158,7 +158,8 @@ const app = {
   cardArtPromise: null,
   boardSide: "front",
   lastBattleRevision: 0,
-  rulesFilter: null
+  rulesFilter: null,
+  boardTheme: localStorage.getItem("rootfs-3d-theme") === "winter" ? "winter" : "autumn"
 };
 
 const elements = Object.fromEntries([
@@ -169,7 +170,7 @@ const elements = Object.fromEntries([
   "deck-count", "deck-button", "deck-note", "card-dialog", "card-dialog-close",
   "card-dialog-image", "card-dialog-title", "table-view", "faction-board-view",
   "faction-board-canvas", "faction-board-image", "faction-board-pieces",
-  "flip-board-button", "view-3d-button", "board3d", "map-action", "map-action-close", "map-action-suit",
+  "flip-board-button", "view-3d-button", "board-theme", "board3d", "map-action", "map-action-close", "map-action-suit",
   "map-action-title", "map-action-summary", "map-action-buttons",
   "battle-button", "move-controls", "move-hint", "warrior-picker", "warrior-count", "warrior-minus",
   "warrior-plus", "warrior-all", "warrior-selected", "cancel-move", "special-primary-button",
@@ -213,6 +214,7 @@ function enterGame(state) {
   elements.lobby.classList.add("hidden");
   elements.game.classList.remove("hidden");
   render();
+  if (app.view3d) Board3D.setActive(true);
   loadCardArt();
   startPolling();
 }
@@ -237,6 +239,7 @@ async function loadCardArt() {
 }
 
 function leaveGame() {
+  if (app.board3dReady) Board3D.setActive(false);
   window.clearInterval(app.pollTimer);
   localStorage.removeItem("rootfs-session");
   app.session = null;
@@ -866,7 +869,8 @@ function renderBoard() {
     }).join("");
     const actions = origin ? [] : clearingActions(clearing);
     view.clearings.push({ id: clearing.id, suit: clearing.suit, pieces: clearing.pieces, catBuildings: clearing.catBuildings,
-      wood: clearing.wood, keep: clearing.keep, selected: !!selected, origin: !!from, legal: !!legal, available: !!available });
+      wood: clearing.wood, keep: clearing.keep, ruin: clearing.ruin, neighbors: clearing.neighbors,
+      selected: !!selected, origin: !!from, legal: !!legal, available: !!available });
     return `<g class="clearing ${clearing.suit}${selected}${from}${legal}${availability}" data-id="${clearing.id}" aria-disabled="${!available}" transform="translate(${x} ${y})">
       <title>${escapeHtml(clearing.name)} - ${escapeHtml(ruler)}${actions.length ? ` - ${actions.join(", ")}` : ""}</title>
       <circle class="hit-area" r="50"></circle>
@@ -1269,10 +1273,14 @@ elements["flip-board-button"].addEventListener("click", () => {
   renderFactionBoard();
 });
 function ensureBoard3d() {
-  if (app.board3dReady) return true;
+  if (app.board3dReady) return Board3D.available();
   try {
     Board3D.init(elements.board3d, {
-      positions, mapUrl: "/assets/map_autumn.webp",
+      positions, mapUrl: "/assets/map_autumn.webp", theme: app.boardTheme,
+      onContextLost: () => {
+        setBoardView3d(false);
+        notify("Mất kết nối WebGL. Đã chuyển về bàn 2D.");
+      },
       onClearing: id => selectClearing(id),
       onForest: index => { if (!app.busy) sendAction("rule_action", { index }); }
     });
@@ -1289,9 +1297,21 @@ function setBoardView3d(on) {
   elements.board3d.classList.toggle("hidden", !on);
   elements["view-3d-button"].setAttribute("aria-pressed", String(on));
   elements["view-3d-button"].textContent = on ? "2D" : "3D";
-  if (app.board3dReady) Board3D.setActive(on);
+  elements["board-theme"].classList.toggle("hidden", !on);
   if (on && app.state) { if (app.state.status === "waiting") renderWaitingBoard(); else renderBoard(); }
+  if (app.board3dReady) Board3D.setActive(on && !!app.state);
 }
+function setBoardTheme(theme) {
+  app.boardTheme = theme === "winter" ? "winter" : "autumn";
+  elements["board-theme"].value = app.boardTheme;
+  elements.board3d.setAttribute("aria-label", app.boardTheme === "winter" ? "Winter terrain (3D)" : "Autumn game board (3D)");
+  if (app.board3dReady) Board3D.setTheme(app.boardTheme);
+}
+setBoardTheme(app.boardTheme);
+elements["board-theme"].addEventListener("change", event => {
+  setBoardTheme(event.target.value);
+  try { localStorage.setItem("rootfs-3d-theme", app.boardTheme); } catch (_) {}
+});
 elements["view-3d-button"].addEventListener("click", () => {
   setBoardView3d(!app.view3d);
   try { localStorage.setItem("rootfs-view-3d", app.view3d ? "1" : "0"); } catch (_) {}

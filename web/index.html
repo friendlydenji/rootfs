@@ -76,7 +76,13 @@
 
         <section id="table-view" class="board-shell" aria-label="Game table">
           <div id="phase-actions" class="phase-actions" aria-label="Phase actions"></div>
-          <button id="view-3d-button" class="view-3d-button" type="button" aria-pressed="false">3D</button>
+          <div class="board-view-controls">
+            <select id="board-theme" class="board-theme hidden" aria-label="Địa hình 3D">
+              <option value="autumn">Mùa thu</option>
+              <option value="winter">Mùa đông</option>
+            </select>
+            <button id="view-3d-button" class="view-3d-button" type="button" aria-pressed="false">3D</button>
+          </div>
           <svg id="board" viewBox="0 0 950 870" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Autumn game board"></svg>
           <canvas id="board3d" class="board3d hidden" role="img" aria-label="Autumn game board (3D)"></canvas>
           <div id="waiting" class="waiting hidden">
@@ -188,6 +194,8 @@
     <div id="response-choices" class="response-choices"></div>
   </dialog>
   <script src="/three.min.js" defer></script>
+  <script src="/board3d_models.js" defer></script>
+  <script src="/board3d_terrain.js" defer></script>
   <script src="/board3d.js" defer></script>
   <script src="/app.js" defer></script>
 </body>

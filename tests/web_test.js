@@ -277,11 +277,13 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
   assert.equal(run('app.selected'), null);
   assert.equal(nodes.get('phase-button').classList.contains('hidden'), false);
   // Optional 3D board: same server state and flags, clicks routed back to the normal handlers, safe fallback.
-  const board3d = { inits: 0, updates: [], active: [], options: null, fail: false };
+  const board3d = { inits: 0, updates: [], active: [], themes: [], options: null, fail: false };
   context.Board3D = {
     init(_canvas, options) { if (board3d.fail) throw new Error('no WebGL'); board3d.inits++; board3d.options = options; },
     update(model) { board3d.updates.push(model); },
-    setActive(on) { board3d.active.push(on); }
+    setActive(on) { board3d.active.push(on); },
+    setTheme(theme) { board3d.themes.push(theme); },
+    available() { return true; }
   };
   const view3dButton = nodes.get('view-3d-button');
   view3dButton.listeners.click();
@@ -290,7 +292,17 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
   assert.equal(nodes.get('board').classList.contains('hidden'), true, 'The flat board is hidden in 3D');
   assert.equal(nodes.get('board3d').classList.contains('hidden'), false);
   assert.equal(view3dButton.attrs['aria-pressed'], 'true');
+  const theme = nodes.get('board-theme');
+  assert.equal(theme.classList.contains('hidden'), false);
+  assert.equal(board3d.options.theme, 'autumn');
+  theme.listeners.change({ target: { value: 'winter' } });
+  assert.equal(board3d.themes.at(-1), 'winter');
+  assert.match(nodes.get('board3d').attrs['aria-label'], /Winter/);
+  assert.equal(board3d.inits, 1, 'Theme switching reuses the WebGL context');
+  run('app.state.clearings[0].neighbors = [1, 3]; app.state.clearings[0].ruin = true; renderBoard();');
   const model3d = board3d.updates.at(-1);
+  assert.deepEqual(plain(model3d.clearings[0].neighbors), [1, 3]);
+  assert.equal(model3d.clearings[0].ruin, true);
   assert.equal(model3d.clearings.length, run('app.state.clearings.length'), '3D receives every clearing from server state');
   assert.deepEqual(Object.keys(model3d.clearings[0]).filter(key => ['selected', 'origin', 'legal', 'available'].includes(key)).sort(),
     ['available', 'legal', 'origin', 'selected'], '3D receives the same highlight flags as the SVG');
@@ -305,6 +317,11 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
   assert.equal(run('app.view3d'), false);
   assert.equal(nodes.get('board').classList.contains('hidden'), false, 'Returning to 2D shows the flat board');
   assert.equal(board3d.active.at(-1), false);
+  assert.equal(theme.classList.contains('hidden'), true);
+  view3dButton.listeners.click();
+  board3d.options.onContextLost();
+  assert.equal(run('app.view3d'), false, 'Losing a live context returns to the playable flat board');
+  assert.equal(nodes.get('board').classList.contains('hidden'), false);
   run('app.board3dReady = false');
   board3d.fail = true;
   view3dButton.listeners.click();
