@@ -153,7 +153,9 @@ void SingleGame::reset() {
     battleId_ = 0;
     initializeVagabond();
     itemSupply_ = {{"boot", 2}, {"bag", 2}, {"crossbow", 1}, {"hammer", 1}, {"sword", 2}, {"tea", 2}, {"coins", 2}};
-    std::shuffle(drawPile_.begin(), drawPile_.end(), random_);
+    deckEvents_.clear();
+    deckEventId_ = 0;
+    shuffleDeck();
     for (auto& state : players_) {
         state.score = 0;
         state.hand.clear();
@@ -205,8 +207,7 @@ void SingleGame::setupFactions() {
                 break;
             case FactionId::WoodlandAlliance:
                 for (int count = 0; count < 3 && !drawPile_.empty(); ++count) {
-                    gainSupporter(state, std::move(drawPile_.back()));
-                    drawPile_.pop_back();
+                    gainSupporter(state, takeDeckCard(state.faction.id()));
                 }
                 break;
             case FactionId::Vagabond:
@@ -427,13 +428,29 @@ void SingleGame::drawCard(FactionId faction) {
     player(faction).phaseStarted = true;
 }
 
+void SingleGame::recordDeckEvent(FactionId recipient, const ShareCard* card) {
+    if (deckEvents_.size() >= 48) deckEvents_.pop_front();
+    deckEvents_.push_back({++deckEventId_, recipient, card ? card->getCardName() : "", card ? card->getCardSuit() : Suit::Bird});
+}
+
+void SingleGame::shuffleDeck() {
+    std::shuffle(drawPile_.begin(), drawPile_.end(), random_);
+    recordDeckEvent(FactionId::Count, nullptr);
+}
+
+ShareCard SingleGame::takeDeckCard(FactionId recipient) {
+    auto card = std::move(drawPile_.back());
+    drawPile_.pop_back();
+    recordDeckEvent(recipient, &card);
+    recycleDeck();
+    return card;
+}
+
 void SingleGame::drawCards(PlayerState& state, int amount) {
     while (amount-- > 0) {
         recycleDeck();
         if (drawPile_.empty()) break;
-        state.hand.push_back(std::move(drawPile_.back()));
-        drawPile_.pop_back();
-        recycleDeck();
+        state.hand.push_back(takeDeckCard(state.faction.id()));
     }
 }
 

@@ -350,9 +350,7 @@ void SingleGame::respond(FactionId faction, const std::string& choice) {
     } else if (decision.kind == "reveal") {
         recycleDeck();
         if (!drawPile_.empty()) {
-            const auto card = drawPile_.back();
-            drawPile_.pop_back();
-            recycleDeck();
+            const auto card = takeDeckCard(FactionId::WoodlandAlliance);
             gainSupporter(player(FactionId::WoodlandAlliance), card);
         }
     } else if (decision.kind == "hideout_repair") {

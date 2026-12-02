@@ -387,7 +387,7 @@ ApiResponse RoomService::performAction(const Parameters& parameters) {
         && (!transaction.game.completedBattle()
             || transaction.game.completedBattle()->id != room.game->completedBattle()->id)) {
         const auto& battle = *room.game->completedBattle();
-        room.lastBattle = BattleEvent{room.revision + 1, battle.attacker, battle.defender, battle.clearing, battle.result};
+        room.lastBattle = BattleEvent{battle.id, room.revision + 1, battle.attacker, battle.defender, battle.clearing, battle.result};
     }
     transaction.committed = true;
     ++room.revision;
@@ -461,7 +461,23 @@ std::string RoomService::serializeRoom(const Room& room, const Player& viewer) {
         const auto faction = *room.players[index].faction;
         json << '"' << factionName(faction) << "\":" << game.score(faction);
     }
-    json << "},\"deckCount\":" << game.deckSize()
+    json << "},\"deckEvents\":[";
+    bool firstEvent = true;
+    for (const auto& event : game.deckEvents()) {
+        if (!firstEvent) json << ',';
+        firstEvent = false;
+        json << "{\"id\":" << event.id;
+        if (event.recipient == FactionId::Count) {
+            json << ",\"kind\":\"shuffle\"";
+        } else {
+            json << ",\"kind\":\"draw\",\"recipient\":\"" << factionName(event.recipient) << '"';
+            if (viewer.faction == event.recipient) {
+                json << ",\"title\":\"" << jsonEscape(event.title) << "\",\"suit\":\"" << suitName(event.suit) << '"';
+            }
+        }
+        json << '}';
+    }
+    json << "],\"deckCount\":" << game.deckSize()
          << ",\"discardCount\":" << game.discardSize()
          << ",\"hand\":[";
     const auto& hand = game.hand(*viewer.faction);
@@ -600,7 +616,7 @@ std::string RoomService::serializeRoom(const Room& room, const Player& viewer) {
     json << ",\"pendingBattle\":";
     if (game.pendingBattle()) {
         const auto& battle = *game.pendingBattle();
-        json << "{\"attacker\":\"" << factionName(battle.attacker) << "\",\"defender\":\"" << factionName(battle.defender)
+        json << "{\"id\":" << battle.id << ",\"rolled\":" << (battle.result.diceRolled ? "true" : "false") << ",\"attacker\":\"" << factionName(battle.attacker) << "\",\"defender\":\"" << factionName(battle.defender)
              << "\",\"clearing\":" << battle.clearing << ",\"attackerRoll\":" << battle.result.attackerRoll
              << ",\"defenderRoll\":" << battle.result.defenderRoll << '}';
     } else json << "null";
@@ -640,7 +656,7 @@ std::string RoomService::serializeRoom(const Room& room, const Player& viewer) {
     json << ",\"lastBattle\":";
     if (room.lastBattle) {
         const auto& battle = *room.lastBattle;
-        json << "{\"revision\":" << battle.revision
+        json << "{\"id\":" << battle.id << ",\"revision\":" << battle.revision
              << ",\"attacker\":\"" << factionName(battle.attacker)
              << "\",\"defender\":\"" << factionName(battle.defender)
              << "\",\"clearing\":" << battle.clearing

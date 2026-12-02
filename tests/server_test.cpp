@@ -56,6 +56,12 @@ int main() {
     assert(started.body.find("\"deckCount\":44") != std::string::npos);
     assert(started.body.find("\"hand\":[{") != std::string::npos);
 
+    const auto eventStart = started.body.find("\"deckEvents\":[");
+    assert(eventStart != std::string::npos);
+    const auto events = started.body.substr(eventStart, started.body.find(']', eventStart) - eventStart);
+    assert(countOccurrences(events, "\"kind\":\"shuffle\"") == 1);
+    assert(countOccurrences(events, "\"kind\":\"draw\"") == 6);
+    assert(countOccurrences(events, "\"title\":") == 3);
     const auto hostFaction = jsonValue(started.body, "you");
     assert(hostFaction == "Marquise de Cat" || hostFaction == "Eyrie Dynasties");
 

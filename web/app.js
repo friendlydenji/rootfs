@@ -158,6 +158,8 @@ const app = {
   cardArtPromise: null,
   boardSide: "front",
   lastBattleRevision: 0,
+  lastRollId: 0,
+  lastDeckEvent: 0,
   rulesFilter: null,
   boardTheme: localStorage.getItem("rootfs-3d-theme") === "winter" ? "winter" : "autumn"
 };
@@ -170,7 +172,7 @@ const elements = Object.fromEntries([
   "deck-count", "deck-button", "deck-note", "card-dialog", "card-dialog-close",
   "card-dialog-image", "card-dialog-title", "table-view", "faction-board-view",
   "faction-board-canvas", "faction-board-image", "faction-board-pieces",
-  "faction-actions", "faction-vp", "faction-scoring-rule", "flip-board-button", "view-3d-button", "board-theme", "board3d", "map-action", "map-action-close", "map-action-suit",
+  "table-effect", "effect-stage", "effect-title", "skip-effect", "faction-actions", "faction-vp", "faction-scoring-rule", "flip-board-button", "view-3d-button", "board-theme", "board3d", "map-action", "map-action-close", "map-action-suit",
   "map-action-title", "map-action-summary", "map-action-buttons",
   "battle-button", "move-controls", "move-hint", "warrior-picker", "warrior-count", "warrior-minus",
   "warrior-plus", "warrior-all", "warrior-selected", "cancel-move", "special-primary-button",
@@ -211,6 +213,8 @@ function saveSession(code, token) {
 function enterGame(state) {
   app.state = state;
   app.lastBattleRevision = state.lastBattle?.revision || 0;
+  app.lastRollId = state.pendingBattle?.rolled ? state.pendingBattle.id : state.lastBattle?.id || 0;
+  app.lastDeckEvent = state.deckEvents?.at(-1)?.id || 0;
   elements.lobby.classList.add("hidden");
   elements.game.classList.remove("hidden");
   render();
@@ -276,8 +280,8 @@ async function startGame() {
   app.busy = true;
   try {
     const result = await api("/api/rooms/start", "POST", app.session);
-    app.state = result.state;
     app.boardSide = "front";
+    await presentState(result.state);
   } catch (error) {
     notify(error.message);
     await refreshState();
@@ -1116,21 +1120,22 @@ function fillBattleDialog(battle, state = app.state) {
 }
 
 async function presentState(state) {
+  const events = (state.deckEvents || []).filter(event => event.id > app.lastDeckEvent);
+  const effects = TableEffects.batches(events);
   const battle = state.lastBattle;
+  const rolls = [battle, state.pendingBattle];
+  for (const roll of rolls) {
+    if (!roll || roll.rolled !== true || roll.id <= app.lastRollId) continue;
+    effects.push({ kind: "roll", battle: roll });
+    app.lastRollId = roll.id;
+  }
+  if (events.length) app.lastDeckEvent = events[events.length - 1].id;
+  await TableEffects.play(effects, elements, cardArtwork, escapeHtml);
   if (battle && battle.revision > app.lastBattleRevision) {
     app.lastBattleRevision = battle.revision;
-    fillBattleDialog({ ...battle, attackerRoll: undefined, defenderRoll: undefined,
-      hitsToDefender: undefined, hitsToAttacker: undefined }, state);
     elements["battle-roll-button"].classList.add("hidden");
-    elements["battle-dialog-close"].disabled = true;
     if (elements["card-dialog"].open) elements["card-dialog"].close();
     if (!elements["battle-dialog"].open) elements["battle-dialog"].showModal();
-    const dice = [elements["attacker-die"], elements["defender-die"]];
-    if (battle.rolled !== false) {
-      dice.forEach(die => die.classList.add("rolling"));
-      await new Promise(resolve => window.setTimeout(resolve, 750));
-    }
-    dice.forEach(die => die.classList.remove("rolling"));
     fillBattleDialog(battle, state);
     elements["battle-dialog-close"].disabled = false;
   }

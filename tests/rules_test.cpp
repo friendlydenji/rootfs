@@ -49,6 +49,10 @@ struct GameTestAccess {
         assert(game.hand(FactionId::MarquiseDeCat).size() == count + 1);
         assert(game.deckSize() == 1 && game.discardSize() == 0);
         assert(game.drawPile_.front().getCardName() == "Crossbow");
+        const auto& events = game.deckEvents();
+        const auto& draw = events[events.size() - 2];
+        assert(draw.title == "Sword" && draw.recipient == FactionId::MarquiseDeCat);
+        assert(events.back().id == draw.id + 1 && events.back().recipient == FactionId::Count);
     }
     static void aid(SingleGame& game, FactionId target, int card, int item, const std::string& take = "") {
         game.aidChosen(FactionId::Vagabond, target, game.vagabondLocation(), card, item, take);

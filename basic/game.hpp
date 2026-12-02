@@ -13,6 +13,13 @@
 #include "faction/faction.hpp"
 #include "map/map.hpp"
 
+struct DeckEvent {
+    unsigned id;
+    FactionId recipient; // Count denotes a shuffle.
+    std::string title;
+    Suit suit;
+};
+
 struct BattleResult {
     int attackerRoll{};
     int defenderRoll{};
@@ -171,6 +178,7 @@ public:
     std::string currentDecreeColumn() const;
     ClearingOptions clearingOptions(FactionId faction, int clearingId) const;
     bool canAdvancePhase(FactionId faction) const;
+    const std::deque<DeckEvent>& deckEvents() const noexcept { return deckEvents_; }
     std::size_t deckSize() const noexcept { return drawPile_.size(); }
     bool canDrawCard(FactionId faction) const noexcept;
     std::size_t discardSize() const noexcept { return discardPile_.size(); }
@@ -262,6 +270,11 @@ private:
     std::optional<FactionId> winner_;
     std::mt19937 random_;
     std::vector<ShareCard> drawPile_;
+    std::deque<DeckEvent> deckEvents_;
+    unsigned deckEventId_{};
+    ShareCard takeDeckCard(FactionId recipient);
+    void shuffleDeck();
+    void recordDeckEvent(FactionId recipient, const ShareCard* card);
     std::map<std::string, int> itemSupply_;
     SetupMode setupMode_;
     SetupState setup_;

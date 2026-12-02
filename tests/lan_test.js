@@ -66,6 +66,14 @@ async function settle() {
     const viewer = await request('/api/state', { code, token }, 'GET');
     players.set(viewer.state.you, token);
   }
+  for (const faction of players.keys()) {
+    const state = await read(faction);
+    assert.equal(state.deckEvents[0].kind, 'shuffle');
+    assert.equal(state.deckEvents.filter(event => event.kind === 'draw').length, 15);
+    for (const event of state.deckEvents.filter(event => event.kind === 'draw')) {
+      assert.equal(Boolean(event.title && event.suit), event.recipient === faction);
+    }
+  }
   assert.equal(players.size, 4);
   await act('Marquise de Cat', 'place_keep', { clearing: 0 });
   await act('Marquise de Cat', 'place_setup_sawmill', { clearing: 0 });

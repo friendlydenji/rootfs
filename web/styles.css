@@ -579,8 +579,6 @@ button[type="submit"], .phase-button, #start-game-button {
   font: 850 48px/1 ui-sans-serif, sans-serif;
   box-shadow: inset 0 0 0 3px #d5d5ca, 0 5px 12px rgba(0,0,0,.2);
 }
-.battle-die.rolling { animation: dice-roll .16s linear infinite; }
-@keyframes dice-roll { 0%, 100% { transform: rotate(-12deg) translateY(0); } 50% { transform: rotate(12deg) translateY(-7px); } }
 #battle-roll-button { width: 100%; margin-top: 22px; min-height: 42px; border: 0; border-radius: 4px; background: #235442; color: white; font-weight: 850; }
 .card-dialog-close {
   position: absolute;
@@ -739,3 +737,52 @@ button[type="submit"], .phase-button, #start-game-button {
 }
 .mission-turn { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .faction-scoring-rule { width: 100%; margin: 0; padding: 0 12px 12px; color: #d8e3d8; font-size: 13px; }
+
+.table-effect {
+  position: fixed; inset: 0; margin: auto; width: min(620px, calc(100vw - 24px));
+  max-height: 92dvh; padding: 24px 16px 18px; overflow: auto; text-align: center;
+  border: 1px solid #718176; border-radius: 16px; color: #fff7dd; background: #1c322c;
+  box-shadow: 0 26px 80px #0008;
+}
+.table-effect::backdrop { background: rgba(5, 12, 10, .83); }
+.table-effect h2 { margin: 0 0 12px; font: 700 24px Georgia, serif; }
+.table-effect button { margin-top: 14px; padding: 8px 18px; color: #f8efdc; background: transparent; border: 1px solid #87998b; }
+.effect-stage { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 186px; }
+.roll-column { width: 44%; display: grid; justify-items: center; gap: 3px; }
+.roll-column b { font-size: 13px; }
+.roll-column strong { color: #f6d986; }
+.roll-space { height: 116px; width: 114px; perspective: 450px; display: grid; place-items: center; }
+.solid-die { width: 60px; height: 60px; position: relative; transform-style: preserve-3d;
+  --hue: 39; animation: effect-roll 1.05s cubic-bezier(.18,.62,.25,1) both; }
+.solid-die.defending { --hue: 169; animation-delay: 70ms; }
+.die-face { position: absolute; inset: 0; display: grid; place-items: center; backface-visibility: hidden;
+  clip-path: polygon(50% 0,97.55% 34.55%,79.39% 90.45%,20.61% 90.45%,2.45% 34.55%);
+  background: hsl(var(--hue) 44% var(--shade)); color: #25302b; font: bold 30px/1 Georgia,serif; }
+@keyframes effect-roll {
+  0% { transform: translateY(-16px) rotateX(-288deg) rotateY(430deg); }
+  72% { transform: translateY(3px) rotateX(6deg) rotateY(-17deg); }
+  100% { transform: rotateX(-9deg) rotateY(12deg); }
+}
+.shuffle-stack { perspective: 550px; width: 100px; height: 140px; position: relative; transform-style: preserve-3d; }
+.shuffle-card, .card-reverse { background: #745c44 url('/assets/card_back.webp') center / cover; }
+.shuffle-card { position: absolute; inset: 0; border-radius: 6px; border: 1px solid #e0cda5;
+  animation: effect-shuffle 1.05s ease-in-out var(--delay) both; }
+@keyframes effect-shuffle {
+  0%,100% { transform: rotateX(48deg) rotateZ(-8deg) translateZ(var(--layer)); }
+  34% { transform: translateX(calc(var(--split) * 52px)) rotateX(38deg) rotateZ(calc(var(--split) * 13deg)) translateZ(var(--layer)); }
+  67% { transform: rotateX(58deg) rotateZ(3deg) translateZ(calc(var(--layer) * 2)); }
+}
+.deal-slot { perspective: 600px; width: clamp(58px, 18vw, 100px); aspect-ratio: 5 / 7; }
+.deal-card { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; --turn: 0deg;
+  animation: effect-deal .85s cubic-bezier(.18,.66,.23,1) var(--delay) both; }
+.deal-card.reveal { --turn: 180deg; }
+.card-face { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; backface-visibility: hidden; border: 1px solid #c5ad80; }
+.card-obverse { display: grid; place-items: center; padding: 2px; transform: rotateY(180deg); background: #fff0cc; color: #33291f; font-weight: bold; }
+.card-obverse img { width: 100%; height: 100%; object-fit: contain; }
+@keyframes effect-deal {
+  from { transform: translate(-32px, -12px) rotateZ(-14deg) rotateY(-35deg) scale(.7); }
+  to { transform: rotateY(var(--turn)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .solid-die, .shuffle-card, .deal-card { animation-duration: 1ms; animation-delay: 0s; }
+}

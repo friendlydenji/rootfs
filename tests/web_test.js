@@ -52,6 +52,7 @@ const context = vm.createContext({
     return { ok: true, json: async () => ({ ok: true, state: vm.runInContext('app.state', context) }) };
   }
 });
+vm.runInContext(fs.readFileSync('web/table_effects.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8'), context);
 
 context.document.activeElement = nodes.get('join-name');
@@ -188,13 +189,32 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
   assert.equal(run('eligibleCard(app.state.hand[1])'), false, 'Overwork filters cards to the clearing suit or bird');
   run('selectAction("cancel")');
 
-  context.battleFixture = { revision: 4, clearing: 1, attacker: faction, defender: 'Vagabond',
+  const effectDialog = nodes.get('table-effect');
+  const presentations = [];
+  effectDialog.showModal = () => {
+    effectDialog.open = true;
+    presentations.push(nodes.get('effect-stage').innerHTML);
+  };
+  await run('presentState({ ...app.state, deckEvents: [{ id: 1, kind: "shuffle" }] })');
+  assert.match(presentations.at(-1), /shuffle-stack/);
+  await run('presentState({ ...app.state, deckEvents: [{ id: 2, kind: "draw", recipient: "Cats" }] })');
+  assert.doesNotMatch(presentations.at(-1), /deal-card reveal/);
+  await run('presentState({ ...app.state, deckEvents: [{ id: 3, kind: "draw", recipient: app.state.you, title: "Sword", suit: "fox" }] })');
+  assert.match(presentations.at(-1), /deal-card reveal/);
+  const afterDraw = presentations.length;
+  await run('presentState(app.state)');
+  assert.equal(presentations.length, afterDraw);
+  context.battleFixture = { id: 1, rolled: true, revision: 4, clearing: 1, attacker: faction, defender: 'Vagabond',
     attackerRoll: 3, defenderRoll: 1, hitsToDefender: 2, hitsToAttacker: 1 };
+  await run('presentState({ ...app.state, pendingBattle: battleFixture })');
+  assert.equal((presentations.at(-1).match(/class="die-face"/g) || []).length, 24);
+  const afterRoll = presentations.length;
   await run('presentState({ ...app.state, revision: 4, lastBattle: battleFixture })');
   assert.equal(nodes.get('battle-dialog').open, true);
   assert.equal(nodes.get('attacker-die').textContent, 3);
   assert.equal(nodes.get('defender-die').textContent, 1);
   assert.equal(run('app.lastBattleRevision'), 4);
+  assert.equal(presentations.length, afterRoll, 'Finishing a pending battle does not animate a second roll');
   nodes.get('battle-dialog').close();
   await run('presentState({ ...app.state })');
   assert.equal(nodes.get('battle-dialog').open, false, 'Polling must not reopen the same battle');

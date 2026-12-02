@@ -21,7 +21,7 @@ const std::unordered_map<std::string, std::pair<std::string, int>> crafts{
 void SingleGame::recycleDeck() {
     if (!drawPile_.empty() || discardPile_.empty()) return;
     drawPile_.swap(discardPile_);
-    std::shuffle(drawPile_.begin(), drawPile_.end(), random_);
+    shuffleDeck();
 }
 
 void SingleGame::discard(ShareCard card) {

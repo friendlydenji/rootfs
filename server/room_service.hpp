@@ -31,6 +31,7 @@ private:
     };
 
     struct BattleEvent {
+        unsigned id;
         std::uint64_t revision{};
         FactionId attacker{FactionId::Count};
         FactionId defender{FactionId::Count};
