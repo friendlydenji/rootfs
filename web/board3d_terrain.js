@@ -1,10 +1,10 @@
-// Snow, ice, pines and paths for the Winter view of the current room.
+// Seasonal relief, vegetation and paths for the current room.
 (function (global) {
   "use strict";
 
   const WIDTH = 9.5, HEIGHT = 8.7;
   const SNOW = 0xf2f7ec;
-  const ICE = 0x84b6ca;
+  const autumnLeaves = [0xbc5429, 0xe9a03c, 0xce7432, 0xa64737, 0x949447];
   const GROUND = .061;
 
   function connections(clearings) {
@@ -25,7 +25,10 @@
     return Math.hypot(x - ax - t * dx, z - az - t * dz);
   }
 
-  function build(T, kit, group, clearings, positions, forests) {
+  function build(T, kit, group, clearings, positions, forests, season) {
+    const snowy = season === "winter";
+    const soilColor = snowy ? SNOW : 0xc1ae72;
+    const riverColor = snowy ? 0x84b6ca : 0x44868b;
     const batch = kit.batch(group, { receiveShadow: true });
     const river = new T.SplineCurve([
       [-1.9, -4.35], [-1.66, -3.20], [-1.57, -1.55], [-1.10, -.40],
@@ -49,13 +52,13 @@
     const vertices = ground.getAttribute("position");
     const colors = [];
     const color = new T.Color();
-    const snowShade = new T.Color(0xa4c1cf), iceShade = new T.Color(ICE);
+    const groundShade = new T.Color(snowy ? 0xa4c1cf : 0x7b8349), waterShade = new T.Color(riverColor);
     for (let i = 0; i < vertices.count; i++) {
       const x = vertices.getX(i), z = vertices.getZ(i), gap = riverDistance(x, z);
       const height = level(x, z, gap);
       vertices.setY(i, height);
-      color.setHex(SNOW).lerp(snowShade, .55 * Math.abs(height) / .16 + .18 * Math.sin(x * 7.5 + z * 8.1) ** 2);
-      if (height < 0) color.lerp(iceShade, Math.min(1, -height * 13));
+      color.setHex(soilColor).lerp(groundShade, .55 * Math.abs(height) / .16 + .18 * Math.sin(x * 7.5 + z * 8.1) ** 2);
+      if (height < 0) color.lerp(waterShade, Math.min(1, -height * 13));
       color.convertSRGBToLinear();
       colors.push(color.r, color.g, color.b);
     }
@@ -66,33 +69,33 @@
     land.receiveShadow = true;
     group.add(land);
 
-    const iceVertices = [], iceColors = [], iceFaces = [];
+    const riverVertices = [], riverColors = [], riverFaces = [];
     for (const [index, [x, z]] of river.entries()) {
       const [ax, az] = river[Math.max(0, index - 1)], [bx, bz] = river[Math.min(index + 1, river.length - 1)];
       const length = Math.hypot(bx - ax, bz - az);
       for (const lane of [-1, 0, 1]) {
         const width = lane * (.33 + .021 * Math.sin(index * .74));
-        iceVertices.push(Math.max(-WIDTH / 2, Math.min(WIDTH / 2, x - (bz - az) * width / length)), -.046,
+        riverVertices.push(Math.max(-WIDTH / 2, Math.min(WIDTH / 2, x - (bz - az) * width / length)), -.046,
           Math.max(-HEIGHT / 2, Math.min(HEIGHT / 2, z + (bx - ax) * width / length)));
-        color.setHex(ICE).lerp(snowShade, .14 + .16 * lane ** 2 + .11 * Math.cos(index * 1.95 + lane * 2))
+        color.setHex(riverColor).lerp(groundShade, .14 + .16 * lane ** 2 + .11 * Math.cos(index * 1.95 + lane * 2))
           .convertSRGBToLinear();
-        iceColors.push(color.r, color.g, color.b);
+        riverColors.push(color.r, color.g, color.b);
       }
       if (index > 0) {
         const start = (index - 1) * 3;
-        iceFaces.push(start, start + 3, start + 1, start + 1, start + 3, start + 4,
+        riverFaces.push(start, start + 3, start + 1, start + 1, start + 3, start + 4,
           start + 1, start + 4, start + 2, start + 2, start + 4, start + 5);
       }
     }
-    const iceGeometry = new T.BufferGeometry();
-    iceGeometry.setAttribute("position", new T.Float32BufferAttribute(iceVertices, 3));
-    iceGeometry.setAttribute("color", new T.Float32BufferAttribute(iceColors, 3));
-    iceGeometry.setIndex(iceFaces);
-    iceGeometry.computeVertexNormals();
-    const ice = new T.Mesh(iceGeometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: .49, side: T.DoubleSide }));
-    ice.receiveShadow = true;
-    ice.userData.ownsResources = true;
-    group.add(ice);
+    const riverGeometry = new T.BufferGeometry();
+    riverGeometry.setAttribute("position", new T.Float32BufferAttribute(riverVertices, 3));
+    riverGeometry.setAttribute("color", new T.Float32BufferAttribute(riverColors, 3));
+    riverGeometry.setIndex(riverFaces);
+    riverGeometry.computeVertexNormals();
+    const water = new T.Mesh(riverGeometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: snowy ? .49 : .28, side: T.DoubleSide }));
+    water.receiveShadow = true;
+    water.userData.ownsResources = true;
+    group.add(water);
 
     // The visible roads are built from the server's neighbor pairs. Ice carries no actions.
     for (const [[ax, az], [bx, bz]] of roads) {
@@ -108,7 +111,7 @@
         }
       }
     }
-    let seed = 36251;
+    let seed = snowy ? 36251 : 19457;
     function random() {
       seed = (1664525 * seed + 1013904223) >>> 0;
       return seed / 4294967296;
@@ -123,6 +126,17 @@
       const y = level(x, z, gap);
       const h = .32 + random() * .34, yaw = random() * Math.PI;
       batch.add("disc", 0x64504a, x, y + h * .17, z, h * .115, h * .33, h * .115);
+      if (!snowy) {
+        const leaf = autumnLeaves[Math.floor(random() * autumnLeaves.length)];
+        for (const side of [-1, 1]) {
+          batch.add("disc", 0x61472f, x + side * h * .078, y + h * .37, z,
+            h * .058, h * .32, h * .058, 0, 0, -side * .52);
+          batch.add("rock", leaf, x + side * h * .13, y + h * .55, z,
+            h * .48, h * .50, h * .50, 0, yaw);
+        }
+        batch.add("rock", leaf, x, y + h * .77, z, h * .48, h * .53, h * .46, 0, yaw + .7);
+        continue;
+      }
       for (let layer = 0; layer < 3; layer++) {
         const width = h * (.54 - layer * .102), mid = y + h * (.37 + layer * .207);
         batch.add("point", [0x254f54, 0x38635f, 0x527976][layer], x, mid, z, width, h * .46, width, 0, yaw);
@@ -135,12 +149,12 @@
       if (gap < .33 || near(x, z, positions, .90) || near(x, z, forestPoints, .48) || nearRoad(x, z, .17)) continue;
       const y = level(x, z, gap), size = .095 + random() * .19;
       batch.add("rock", 0x788d94, x, y + size * .16, z, size, size * .60, size * .84, 0, random() * 5);
-      batch.add("rock", SNOW, x, y + size * .40, z, size * .77, size * .33, size * .63);
+      if (snowy) batch.add("rock", SNOW, x, y + size * .40, z, size * .77, size * .33, size * .63);
     }
     for (const clearing of clearings) {
       const [x, z] = positions[clearing.id];
-      batch.add("disc", 0x627d87, x, .036, z, 1.43, .047, 1.43);
-      batch.add("disc", 0xd2e0dd, x, .057, z, 1.38, .009, 1.38);
+      batch.add("disc", snowy ? 0x627d87 : 0x8a6b42, x, .036, z, 1.43, .047, 1.43);
+      batch.add("disc", snowy ? 0xd2e0dd : 0xe4cb91, x, .057, z, 1.38, .009, 1.38);
     }
     // Join the terrain edge to the wooden base.
     for (const side of [-1, 1]) {

@@ -49,11 +49,11 @@
     return [0x14252a, .12, 0x41595c, .36];
   }
 
-  let T, kit, canvas, handlers, renderer, scene, camera, ray, pointer, positions, autumn, winter;
+  let T, kit, canvas, handlers, renderer, scene, camera, ray, pointer, positions, terrain;
   let clearingGroup, forestGroup, piecesGroup, hitTargets = [];
   let model = { clearings: [], forests: [] }, theme = "autumn";
   let clearings = new Map(), forests = new Map();
-  let layoutKey, pieceKey, winterKey;
+  let layoutKey, pieceKey, terrainKey;
   let active = false, lost = false, queued = false;
   let azimuth = 0, tilt = .69, zoom = 1;
   const labels = new Map(), geo = {};
@@ -192,18 +192,16 @@
       rebuildPieces(plans, forestPoints);
       pieceKey = nextPieces;
     }
-    if (theme === "winter") {
-      const nextWinter = JSON.stringify([nextLayout, global.Board3DTerrain.connections(model.clearings)]);
-      if (nextWinter !== winterKey) {
-        winter.children.forEach(child => {
-          if (!child.userData.ownsResources) return;
-          child.geometry.dispose();
-          child.material.dispose();
-        });
-        global.Board3DModels.clear(winter);
-        global.Board3DTerrain.build(T, kit, winter, model.clearings, positions, forestPoints);
-        winterKey = nextWinter;
-      }
+    const nextTerrain = JSON.stringify([theme, nextLayout, global.Board3DTerrain.connections(model.clearings)]);
+    if (nextTerrain !== terrainKey) {
+      terrain.children.forEach(child => {
+        if (!child.userData.ownsResources) return;
+        child.geometry.dispose();
+        child.material.dispose();
+      });
+      global.Board3DModels.clear(terrain);
+      global.Board3DTerrain.build(T, kit, terrain, model.clearings, positions, forestPoints, theme);
+      terrainKey = nextTerrain;
     }
     requestDraw();
   }
@@ -340,24 +338,11 @@
     base.position.y = -.220;
     scene.add(base);
 
-    autumn = new T.Group();
-    winter = new T.Group();
-    const rim = new T.Mesh(new T.BoxGeometry(WIDTH + .24, .11, HEIGHT + .24), wood);
-    rim.position.y = -.062;
-    autumn.add(rim);
-    const texture = new T.TextureLoader().load(options.mapUrl, requestDraw);
-    texture.encoding = T.sRGBEncoding;
-    texture.anisotropy = 4;
-    const plane = new T.PlaneGeometry(WIDTH, HEIGHT);
-    autumn.add(atGround(plane, new T.MeshBasicMaterial({ map: texture }), 0, 0, 0));
-    const shade = atGround(plane, new T.ShadowMaterial({ opacity: .26 }), 0, .006, 0);
-    shade.receiveShadow = true;
-    autumn.add(shade);
-
+    terrain = new T.Group();
     clearingGroup = new T.Group();
     forestGroup = new T.Group();
     piecesGroup = new T.Group();
-    scene.add(autumn, winter, clearingGroup, forestGroup, piecesGroup);
+    scene.add(terrain, clearingGroup, forestGroup, piecesGroup);
     bindPointer();
     canvas.addEventListener("webglcontextlost", () => {
       lost = true;
@@ -382,8 +367,6 @@
   function setTheme(next) {
     theme = next === "winter" ? "winter" : "autumn";
     if (!renderer) return;
-    autumn.visible = theme === "autumn";
-    winter.visible = theme === "winter";
     renderer.shadowMap.needsUpdate = true;
     if (active) refresh();
   }

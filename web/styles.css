@@ -141,7 +141,7 @@ button[type="submit"], .phase-button, #start-game-button {
 .game-layout {
   min-height: calc(100vh - 64px);
   display: grid;
-  grid-template-columns: 260px minmax(600px, 1fr);
+  grid-template-columns: minmax(175px, 215px) minmax(0, 1fr) minmax(240px, 300px);
   grid-template-rows: auto auto;
 }
 
@@ -484,7 +484,6 @@ button[type="submit"], .phase-button, #start-game-button {
   position: relative;
   top: auto;
   right: auto;
-  order: -1;
   align-self: flex-end;
   margin: 8px;
   min-height: 36px;
@@ -615,7 +614,7 @@ button[type="submit"], .phase-button, #start-game-button {
 .toast.visible { opacity: 1; transform: translateY(0); }
 
 @media (max-width: 1150px) {
-  .game-layout { grid-template-columns: 230px minmax(520px, 1fr); }
+  .game-layout { grid-template-columns: 170px minmax(0, 1fr) 224px; }
   .hand-panel { grid-template-columns: minmax(0, 1fr) 150px; }
   .faction-board-view { grid-column: 1 / -1; grid-row: 1; }
   .hand-side { grid-column: 1; grid-row: 2; }
@@ -718,3 +717,25 @@ button[type="submit"], .phase-button, #start-game-button {
 .board3d { display: block; width: min(100%, 950px); height: auto; aspect-ratio: 950 / 870; flex: none; touch-action: none; cursor: grab; background: radial-gradient(ellipse at center, #43615e, #26362f 75%); }
 .board3d:active { cursor: grabbing; }
 @media (max-width: 820px) { .board3d { width: 100%; } }
+
+
+.faction-actions {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+  padding: 16px;
+  border-left: 1px solid var(--line);
+  background: var(--white);
+}
+.faction-actions h2, .faction-score h2 { margin: 0; font-size: 17px; }
+.faction-actions .phase-actions { padding: 12px 0; }
+.faction-actions .eyrie-decree-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.faction-score { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; width: 100%; padding: 12px; color: #f7f3e6; }
+.faction-score strong { color: #f1d467; }
+.game-layout:has(.faction-actions.hidden) .board-shell { grid-column: 2 / -1; }
+@media (max-width: 820px) {
+  .faction-actions { order: 3; width: 100%; border-left: 0; }
+  .hand-panel { order: 4; }
+}
+.mission-turn { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.faction-scoring-rule { width: 100%; margin: 0; padding: 0 12px 12px; color: #d8e3d8; font-size: 13px; }

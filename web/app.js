@@ -170,7 +170,7 @@ const elements = Object.fromEntries([
   "deck-count", "deck-button", "deck-note", "card-dialog", "card-dialog-close",
   "card-dialog-image", "card-dialog-title", "table-view", "faction-board-view",
   "faction-board-canvas", "faction-board-image", "faction-board-pieces",
-  "flip-board-button", "view-3d-button", "board-theme", "board3d", "map-action", "map-action-close", "map-action-suit",
+  "faction-actions", "faction-vp", "faction-scoring-rule", "flip-board-button", "view-3d-button", "board-theme", "board3d", "map-action", "map-action-close", "map-action-suit",
   "map-action-title", "map-action-summary", "map-action-buttons",
   "battle-button", "move-controls", "move-hint", "warrior-picker", "warrior-count", "warrior-minus",
   "warrior-plus", "warrior-all", "warrior-selected", "cancel-move", "special-primary-button",
@@ -360,13 +360,13 @@ function render() {
   elements["event-text"].textContent = state.lastEvent;
   elements["seat-count"].textContent = `${state.players.length}/${state.maxPlayers}`;
   renderPlayers();
-  renderFactionStatus();
   const crafted = Object.entries(state.craftedItems || {}).filter(([, count]) => count > 0);
   elements["crafted-items"].classList.toggle("hidden", !crafted.length || state.status === "waiting");
   elements["crafted-items"].innerHTML = '<strong>Crafted items</strong>' + crafted.map(([item, count]) =>
     `<span>${item === "coins" ? "Coins" : `<img src="/assets/${escapeHtml(item)}.png" alt="${escapeHtml(item)}">`}<b>${count}</b></span>`).join("");
 
   const waiting = state.status === "waiting";
+  elements["faction-actions"].classList.toggle("hidden", waiting);
   elements.waiting.classList.toggle("hidden", !waiting);
   elements["waiting-actions"].classList.toggle("hidden", !waiting);
   elements["start-game-button"].classList.toggle("hidden", !state.isHost);
@@ -561,6 +561,13 @@ function boardPiece(source, left, top, label) {
   return `<img class="faction-piece" src="${source}" alt="${label}" style="left:${left}%;top:${top}%">`;
 }
 
+const factionScoring = {
+  "Marquise de Cat": "Khi xây công trình, nhận số điểm trên ô vừa mở của đường công trình tương ứng.",
+  "Eyrie Dynasties": "Buổi tối, nhận điểm dựa trên số Roost đang có trên bản đồ.",
+  "Woodland Alliance": "Khi đặt Sympathy, nhận số điểm trên ô vừa mở của đường Sympathy.",
+  Vagabond: "Khám phá phế tích và cải thiện quan hệ bằng Aid để ghi điểm. Khi hoàn thành Quest, có thể chọn phần thưởng điểm."
+};
+
 function renderFactionBoard() {
   const faction = app.state?.you;
   const board = factionBoards[faction];
@@ -569,16 +576,17 @@ function renderFactionBoard() {
     return;
   }
 
+  elements["faction-vp"].textContent = `${faction} · ${app.state.scores?.[faction] ?? 0} VP`;
+  const dominance = app.state.victoryConditions?.[faction];
+  elements["faction-scoring-rule"].textContent = dominance
+    ? (faction === "Vagabond" ? `Liên minh cùng ${app.state.coalition}.` : `Điều kiện thắng đang dùng: ${dominance} Dominance.`)
+    : factionScoring[faction];
   const side = app.boardSide;
   elements["faction-board-image"].src = board[side];
   elements["faction-board-image"].alt = `${faction} board ${side}`;
   elements["flip-board-button"].textContent = side === "front" ? "Show back" : "Show front";
-  elements["eyrie-decree-board"].classList.toggle("hidden", side === "back" || faction !== "Eyrie Dynasties");
+  elements["eyrie-decree-board"].classList.toggle("hidden", faction !== "Eyrie Dynasties");
 
-  if (side === "back") {
-    elements["faction-board-pieces"].replaceChildren();
-    return;
-  }
 
   if (faction === "Marquise de Cat") {
     const slots = [50.4, 58.4, 66.4, 74.6, 82.8, 90.8];
@@ -653,9 +661,8 @@ function renderFactionBoard() {
     elements["faction-board-pieces"].innerHTML = items.join("") + character;
     elements["faction-board-pieces"].querySelector(".character-board-card")?.addEventListener("click", () =>
       showArtifact(`/assets/cards/vagabond/${app.state.character.toLowerCase()}.png`, app.state.character));
-  } else {
-    elements["faction-board-pieces"].replaceChildren();
   }
+  if (side === "back") elements["faction-board-pieces"].replaceChildren();
 }
 
 function normalizedCardTitle(value) {
@@ -1276,7 +1283,7 @@ function ensureBoard3d() {
   if (app.board3dReady) return Board3D.available();
   try {
     Board3D.init(elements.board3d, {
-      positions, mapUrl: "/assets/map_autumn.webp", theme: app.boardTheme,
+      positions, theme: app.boardTheme,
       onContextLost: () => {
         setBoardView3d(false);
         notify("Mất kết nối WebGL. Đã chuyển về bàn 2D.");

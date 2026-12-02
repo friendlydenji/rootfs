@@ -53,7 +53,6 @@
               <span data-phase="Daylight">Ban ngày</span>
               <span data-phase="Evening">Buổi tối</span>
             </div>
-            <div id="actions-label" class="action-count"></div>
           </section>
 
           <div class="panel-heading">
@@ -61,13 +60,11 @@
             <span id="seat-count"></span>
           </div>
           <div id="players"></div>
-          <section id="faction-status" class="faction-status hidden"></section>
           <section id="crafted-items" class="crafted-items hidden" aria-label="Crafted items"></section>
           <div id="waiting-actions" class="waiting-actions hidden">
             <button id="start-game-button" type="button">Start game</button>
             <p id="waiting-note"></p>
           </div>
-          <button id="phase-button" class="phase-button" type="button">Next phase</button>
           <div class="event-log">
             <span>Latest event</span>
             <p id="event-text"></p>
@@ -75,7 +72,6 @@
         </aside>
 
         <section id="table-view" class="board-shell" aria-label="Game table">
-          <div id="phase-actions" class="phase-actions" aria-label="Phase actions"></div>
           <div class="board-view-controls">
             <select id="board-theme" class="board-theme hidden" aria-label="Địa hình 3D">
               <option value="autumn">Mùa thu</option>
@@ -115,7 +111,16 @@
             </div>
           </div>
         </section>
-        <section id="rules-panel" class="rules-panel hidden" aria-label="Faction and crafted card actions"></section>
+
+        <aside id="faction-actions" class="faction-actions hidden" aria-labelledby="faction-actions-heading">
+          <h2 id="faction-actions-heading">Hành động của phe</h2>
+          <div id="actions-label" class="mission-turn"></div>
+          <div id="phase-actions" class="phase-actions" aria-label="Phase actions"></div>
+          <section id="faction-status" class="faction-status hidden"></section>
+          <section id="rules-panel" class="rules-panel hidden" aria-label="Faction and crafted card actions"></section>
+          <div id="eyrie-decree-board" class="eyrie-decree-board hidden"></div>
+          <button id="phase-button" class="phase-button" type="button">Next phase</button>
+        </aside>
 
         <section id="hand-panel" class="hand-panel" aria-label="Your cards">
           <div class="hand-side">
@@ -126,7 +131,8 @@
             <div id="hand-cards" class="card-hand"></div>
           </div>
           <div id="faction-board-view" class="faction-board-view hidden">
-            <div id="eyrie-decree-board" class="eyrie-decree-board hidden"></div>
+            <header class="faction-score"><h2>Điểm của phe</h2><strong id="faction-vp"></strong></header>
+            <p id="faction-scoring-rule" class="faction-scoring-rule"></p>
             <div id="faction-board-canvas" class="faction-board-canvas">
               <img id="faction-board-image" alt="">
               <div id="faction-board-pieces" class="faction-board-pieces"></div>

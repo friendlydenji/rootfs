@@ -128,6 +128,17 @@ assert.equal(clicks.length, 2, 'An unavailable forest cannot dispatch a rule act
 Board3D.setTheme('autumn');
 frames.shift()();
 assert.ok(!instances().includes(winterPlate), 'Changing season switches the visible terrain');
+const autumnTerrain = [];
+rendered.scene.traverseVisible(node => {
+  if (node.userData.ownsResources) autumnTerrain.push(node);
+});
+assert.equal(autumnTerrain.length, 2, 'Autumn has separate terrain and river surfaces');
+const heights = autumnTerrain[0].geometry.getAttribute('position');
+const elevations = Array.from({ length: heights.count }, (_, i) => heights.getY(i));
+assert.ok(Math.max(...elevations) - Math.min(...elevations) > .16, 'Autumn terrain has actual elevation');
+assert.ok(instances().some(mesh => mesh.receiveShadow && mesh.count > 100), 'Autumn contains scenery instances');
+click(clearingPoint);
+assert.deepEqual(clicks.at(-1), ['clearing', 0], 'Autumn uses the server clearing target');
 listeners.webglcontextlost();
 assert.ok(lost && !Board3D.available());
 listeners.webglcontextrestored();

@@ -97,6 +97,15 @@ context.stateFixture = {
   phaseActions: ['move']
 };
 run('app.state = stateFixture; app.session = { code: "TEST12", token: "test" }; render();');
+const mission = html.match(/<aside id="faction-actions"[\s\S]*?<\/aside>/)[0];
+for (const id of ['phase-actions', 'faction-status', 'eyrie-decree-board', 'rules-panel', 'phase-button'])
+  assert.ok(mission.includes('id="' + id + '"'), id + ' belongs with the mission controls');
+assert.ok(!mission.includes('id="faction-vp"'));
+assert.ok(html.indexOf('id="faction-vp"') > html.indexOf('id="hand-panel"'));
+run('app.state.scores[app.state.you] = 7; renderFactionBoard();');
+assert.equal(nodes.get('faction-vp').textContent, faction + ' · 7 VP');
+assert.match(nodes.get('faction-scoring-rule').textContent, /công trình/);
+assert.equal(nodes.get('faction-actions').classList.contains('hidden'), false);
 assert.ok(nodes.get('special-primary-button').listeners.click, 'Map confirmation must be registered');
 assert.ok(nodes.get('flip-board-button').listeners.click, 'A missing action ID must not prevent the flip listener');
 assert.match(nodes.get('board').innerHTML, /warrior-piece/, 'Warrior stacks need a distinct count marker');
