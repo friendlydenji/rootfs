@@ -59,5 +59,5 @@ private:
     ApiResponse performAction(const Parameters& parameters);
     Room& requireRoom(const Parameters& parameters);
     static const Player& requirePlayer(const Room& room, const Parameters& parameters);
-    static std::string serializeRoom(const Room& room, const Player& viewer);
+    static std::string serializeRoom(const Room& room, const Player& viewer, std::uint64_t afterDeckEvent = 0);
 };

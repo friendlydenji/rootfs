@@ -75,6 +75,14 @@ async function settle() {
     }
   }
   assert.equal(players.size, 4);
+  const latest = await read('Marquise de Cat');
+  const cursor = { code, token: players.get('Marquise de Cat'), afterDeckEvent: latest.deckEvents.at(-1).id };
+  const idlePoll = await request('/api/state', { ...cursor, knownRevision: latest.revision }, 'GET');
+  assert.equal(idlePoll.unchanged, true);
+  assert.equal(idlePoll.state, undefined);
+  const catchUp = await request('/api/state', { ...cursor, knownRevision: latest.revision - 1 }, 'GET');
+  assert.deepEqual(catchUp.state.deckEvents, []);
+  assert.equal(catchUp.state.revision, latest.revision);
   await act('Marquise de Cat', 'place_keep', { clearing: 0 });
   await act('Marquise de Cat', 'place_setup_sawmill', { clearing: 0 });
   await act('Marquise de Cat', 'place_setup_workshop', { clearing: 1 });

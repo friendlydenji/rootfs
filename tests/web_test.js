@@ -196,9 +196,13 @@ assert.equal(run('app.moveOrigin'), null, 'Clicking the origin must cancel the m
     presentations.push(nodes.get('effect-stage').innerHTML);
   };
   await run('presentState({ ...app.state, deckEvents: [{ id: 1, kind: "shuffle" }] })');
-  assert.match(presentations.at(-1), /shuffle-stack/);
-  await run('presentState({ ...app.state, deckEvents: [{ id: 2, kind: "draw", recipient: "Cats" }] })');
-  assert.doesNotMatch(presentations.at(-1), /deal-card reveal/);
+  assert.equal(presentations.length, 0);
+  assert.match(nodes.get("toast").textContent, /xào bài/);
+  const remoteDraw = run('presentState({ ...app.state, deckEvents: [{ id: 2, kind: "draw", recipient: "Eyrie Dynasties" }] })');
+  assert.equal(run('app.state.deckEvents[0].id'), 2, 'A remote draw applies immediately');
+  assert.equal(presentations.length, 0, 'Remote draws do not open a modal');
+  assert.match(nodes.get('toast').textContent, /Eyrie Dynasties bốc 1 lá/);
+  await remoteDraw;
   await run('presentState({ ...app.state, deckEvents: [{ id: 3, kind: "draw", recipient: app.state.you, title: "Sword", suit: "fox" }] })');
   assert.match(presentations.at(-1), /deal-card reveal/);
   const afterDraw = presentations.length;

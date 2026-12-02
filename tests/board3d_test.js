@@ -139,7 +139,9 @@ assert.ok(Math.max(...elevations) - Math.min(...elevations) > .16, 'Autumn terra
 assert.ok(instances().some(mesh => mesh.receiveShadow && mesh.count > 100), 'Autumn contains scenery instances');
 click(clearingPoint);
 assert.deepEqual(clicks.at(-1), ['clearing', 0], 'Autumn uses the server clearing target');
-listeners.webglcontextlost();
+const loss = new Event("webglcontextlost", { cancelable: true });
+listeners.webglcontextlost(loss);
+assert.ok(loss.defaultPrevented, "The browser must be allowed to restore the context");
 assert.ok(lost && !Board3D.available());
 listeners.webglcontextrestored();
 assert.ok(Board3D.available());

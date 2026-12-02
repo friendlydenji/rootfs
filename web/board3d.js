@@ -344,7 +344,8 @@
     piecesGroup = new T.Group();
     scene.add(terrain, clearingGroup, forestGroup, piecesGroup);
     bindPointer();
-    canvas.addEventListener("webglcontextlost", () => {
+    canvas.addEventListener("webglcontextlost", event => {
+      event.preventDefault();
       lost = true;
       handlers.onContextLost?.();
     });

@@ -65,6 +65,16 @@ int main() {
     const auto hostFaction = jsonValue(started.body, "you");
     assert(hostFaction == "Marquise de Cat" || hostFaction == "Eyrie Dynasties");
 
+    const auto poll = [&](const std::string& token, const std::string& revision, const std::string& cursor) {
+        return rooms.handle("GET", "/api/state", {{"code", code}, {"token", token},
+            {"knownRevision", revision}, {"afterDeckEvent", cursor}});
+    };
+    assert(poll(hostToken, "3", "7").body == "{\"ok\":true,\"unchanged\":true}");
+    assert(poll("bad-token", "3", "7").status != 200);
+    assert(poll(hostToken, "2", "7").body.find("\"deckEvents\":[]") != std::string::npos);
+    const auto delta = poll(guestToken, "2", "5");
+    assert(delta.status == 200 && countOccurrences(delta.body, "\"kind\":\"draw\"") == 2);
+    assert(poll(hostToken, "2", "5x").status != 200);
     std::uint64_t revision = 3;
     const auto catsToken = hostFaction == "Marquise de Cat" ? hostToken : guestToken;
     const auto eyrieToken = hostFaction == "Eyrie Dynasties" ? hostToken : guestToken;

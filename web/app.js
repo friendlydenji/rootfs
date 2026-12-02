@@ -301,8 +301,11 @@ async function refreshState() {
   app.polling = true;
   const session = app.session;
   try {
-    const result = await api("/api/state", "GET", app.session);
-    if (app.session !== session || app.busy) return;
+    const query = app.state
+      ? { ...session, knownRevision: app.state.revision, afterDeckEvent: app.lastDeckEvent }
+      : session;
+    const result = await api("/api/state", "GET", query);
+    if (app.session !== session || app.busy || result.unchanged) return;
     if (!app.state || result.state.revision > app.state.revision) {
       const started = app.state?.status === "waiting" && result.state.status !== "waiting";
       if (started) app.boardSide = "front";
@@ -1121,7 +1124,13 @@ function fillBattleDialog(battle, state = app.state) {
 
 async function presentState(state) {
   const events = (state.deckEvents || []).filter(event => event.id > app.lastDeckEvent);
-  const effects = TableEffects.batches(events);
+  const groups = TableEffects.batches(events);
+  const ownDraw = groups.some(group => group.kind === "draw" && group.recipient === state.you);
+  const effects = [], notices = [];
+  for (const group of groups) {
+    if (group.kind === "shuffle" ? ownDraw : group.recipient === state.you) effects.push(group);
+    else notices.push(group.kind === "shuffle" ? "Đã xào bài" : `${group.recipient} bốc ${group.cards.length} lá`);
+  }
   const battle = state.lastBattle;
   const rolls = [battle, state.pendingBattle];
   for (const roll of rolls) {
@@ -1130,7 +1139,8 @@ async function presentState(state) {
     app.lastRollId = roll.id;
   }
   if (events.length) app.lastDeckEvent = events[events.length - 1].id;
-  await TableEffects.play(effects, elements, cardArtwork, escapeHtml);
+  if (notices.length) notify(notices.join(" · "));
+  if (effects.length) await TableEffects.play(effects, elements, cardArtwork, escapeHtml);
   if (battle && battle.revision > app.lastBattleRevision) {
     app.lastBattleRevision = battle.revision;
     elements["battle-roll-button"].classList.add("hidden");

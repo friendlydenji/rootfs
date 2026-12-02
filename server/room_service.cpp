@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <iomanip>
 #include <random>
 #include <sstream>
@@ -197,7 +198,18 @@ ApiResponse RoomService::startRoom(const Parameters& parameters) {
 ApiResponse RoomService::getState(const Parameters& parameters) {
     auto& room = requireRoom(parameters);
     const auto& player = requirePlayer(room, parameters);
-    return {200, "{\"ok\":true,\"state\":" + serializeRoom(room, player) + "}"};
+    const auto revision = parameters.find("knownRevision");
+    if (revision != parameters.end() && revision->second == std::to_string(room.revision)) {
+        return {200, "{\"ok\":true,\"unchanged\":true}"};
+    }
+    std::uint64_t cursor = 0;
+    if (const auto found = parameters.find("afterDeckEvent"); found != parameters.end()) {
+        const auto& value = found->second;
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, cursor);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::invalid_argument("Invalid deck event cursor");
+    }
+    return {200, "{\"ok\":true,\"state\":" + serializeRoom(room, player, cursor) + "}"};
 }
 
 ApiResponse RoomService::performAction(const Parameters& parameters) {
@@ -417,7 +429,7 @@ const RoomService::Player& RoomService::requirePlayer(
     return *player;
 }
 
-std::string RoomService::serializeRoom(const Room& room, const Player& viewer) {
+std::string RoomService::serializeRoom(const Room& room, const Player& viewer, std::uint64_t afterDeckEvent) {
     std::ostringstream json;
     json << "{\"code\":\"" << room.code << "\",\"revision\":" << room.revision
          << ",\"status\":\"" << (!room.game ? "waiting" : room.game->phase() == Phase::Setup ? "setup" : "playing") << "\""
@@ -464,6 +476,7 @@ std::string RoomService::serializeRoom(const Room& room, const Player& viewer) {
     json << "},\"deckEvents\":[";
     bool firstEvent = true;
     for (const auto& event : game.deckEvents()) {
+        if (event.id <= afterDeckEvent) continue;
         if (!firstEvent) json << ',';
         firstEvent = false;
         json << "{\"id\":" << event.id;
